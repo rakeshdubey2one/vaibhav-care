@@ -92,7 +92,13 @@
         <div class="panel-heading"><div><p class="eyebrow">DAILY ROUTINE</p><h2>Insulin reminders</h2></div><label class="reminder-switch"><input type="checkbox" id="reminderToggle"><span>Alarm on this device</span></label></div>
         <div class="reminder-times" id="reminderSlots"></div>
         <p class="field-hint" id="reminderStatus">Reminders are off on this device.</p>
-        <div class="reminder-actions"><button type="button" class="edit-btn" id="testAlarmBtn">🔔 Test alarm</button></div>
+        <div class="voice-settings" id="voiceSettings">
+          <label class="reminder-switch"><input type="checkbox" id="voiceToggle" checked><span>🗣️ Speak the reminder aloud</span></label>
+          <label class="voice-pick">Voice<select id="voicePicker"><option value="">Phone default voice</option></select></label>
+          <p class="field-hint">Choose a soft female voice (♀ marks the ones the phone names as female) and tap Preview. Turn the phone's media volume up.</p>
+          <button type="button" class="edit-btn" id="voicePreview">▶ Preview voice</button>
+        </div>
+        <div class="reminder-actions"><button type="button" class="edit-btn" id="testAlarmBtn">🔔 Test full alarm</button></div>
         <details class="calendar-backup">
           <summary>📅 Back-up alarms that ring even when the app is closed</summary>
           <p class="field-hint">Browsers can't guarantee an alarm when the app is fully closed. As a dependable back-up, add each time below as a <b>daily repeating Google Calendar event</b> on Vaibhav's phone. When the event form opens, set the notification to <b>"At time of event"</b> and save.</p>
@@ -157,10 +163,11 @@
   <dialog id="alarmDialog" class="alarm-dialog">
     <div class="alarm-content">
       <div class="alarm-bell" aria-hidden="true">💉</div>
-      <p class="eyebrow">INSULIN REMINDER</p>
-      <h2 id="alarmTitle">7:00 AM check</h2>
-      <p id="alarmText">Please check Vaibhav's prescribed insulin schedule and record the dose actually given.</p>
-      <button type="button" class="primary-btn" id="alarmLog">Log dose now</button>
+      <p class="eyebrow" id="alarmTime">INSULIN REMINDER</p>
+      <h2 id="alarmTitle">Hey Vaibhav!</h2>
+      <p id="alarmText" class="alarm-message">It's time for your insulin.</p>
+      <button type="button" class="speak-btn" id="alarmSpeak">🔊 Hear it again</button>
+      <button type="button" class="primary-btn" id="alarmLog">✓ Done — log my dose</button>
       <div class="alarm-row"><button type="button" class="edit-btn" id="alarmSnooze">Snooze 10 min</button><button type="button" class="delete-btn" id="alarmDismiss">Dismiss</button></div>
     </div>
   </dialog>

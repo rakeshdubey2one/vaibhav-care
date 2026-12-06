@@ -266,28 +266,73 @@ function updateReminderUI(){
 let audioCtx=null;
 function unlockAudio(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume()}catch(e){}}
 document.addEventListener("pointerdown",unlockAudio,{once:true});
-let alarmLoop=null,alarmStop=null,activeAlarmKey=null;
-function beepOnce(){if(!audioCtx)return;const t=audioCtx.currentTime;[0,0.25,0.5].forEach((o,k)=>{const osc=audioCtx.createOscillator(),g=audioCtx.createGain();osc.type="square";osc.frequency.value=k===2?1175:880;g.gain.setValueAtTime(0.0001,t+o);g.gain.exponentialRampToValueAtTime(0.25,t+o+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+o+0.2);osc.connect(g).connect(audioCtx.destination);osc.start(t+o);osc.stop(t+o+0.22)})}
-function stopAlarm(){clearInterval(alarmLoop);clearTimeout(alarmStop);alarmLoop=null;if(navigator.vibrate)navigator.vibrate(0);if($("alarmDialog").open)$("alarmDialog").close()}
+let alarmLoop=null,alarmStop=null,activeAlarmKey=null,activeAlarmMsg=null;
+// Soft three-note chime (gentle sine tones instead of a harsh beep).
+function chimeOnce(){if(!audioCtx)return;const t=audioCtx.currentTime;[[0,784],[0.32,988],[0.64,1175]].forEach(([o,f])=>{const osc=audioCtx.createOscillator(),g=audioCtx.createGain();osc.type="sine";osc.frequency.value=f;g.gain.setValueAtTime(0.0001,t+o);g.gain.exponentialRampToValueAtTime(0.18,t+o+0.04);g.gain.exponentialRampToValueAtTime(0.0001,t+o+1.1);osc.connect(g).connect(audioCtx.destination);osc.start(t+o);osc.stop(t+o+1.15)})}
+
+/* ---------- Spoken, friendly reminder (soft female voice where the phone offers one) ---------- */
+const canSpeak="speechSynthesis"in window;
+function voiceOn(){return localStorage.getItem("vcSpeak")!=="off"}
+const FEMALE_HINT=/female|woman|heera|neerja|swara|kalpana|veena|zira|aria|jenny|samantha|karen|moira|tessa|sonia|libby|natasha|ananya|lekha/i;
+function englishVoices(){return canSpeak?speechSynthesis.getVoices().filter(v=>/^(en|hi)/i.test(v.lang)):[]}
+function pickVoice(){
+ const vs=englishVoices();if(!vs.length)return null;
+ const saved=localStorage.getItem("vcVoiceName");const s=vs.find(v=>v.name===saved);if(s)return s;
+ return vs.find(v=>/en-IN/i.test(v.lang)&&FEMALE_HINT.test(v.name))||vs.find(v=>/^en/i.test(v.lang)&&FEMALE_HINT.test(v.name))||vs.find(v=>/en-IN/i.test(v.lang))||vs.find(v=>/en-GB/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||vs[0];
+}
+function speak(text,onEnd){
+ if(!canSpeak||!voiceOn()){onEnd&&onEnd();return}
+ try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang="en-IN";u.rate=0.9;u.pitch=1.12;u.volume=1;if(onEnd){u.onend=onEnd;u.onerror=onEnd}speechSynthesis.speak(u)}catch(e){onEnd&&onEnd()}
+}
+function alarmMessage(slot){
+ const h=slot?.t?Number(slot.t.slice(0,2)):new Date().getHours();
+ if(h<11)return {title:"Good morning, Vaibhav! ☀️",text:"Good morning Vaibhav! It's time for your insulin. Please check your dose, and log it in Vaibhav Care once you're done. Have a lovely day. Lots of love!"};
+ if(h<16)return {title:"Hey Vaibhav! 🌤️",text:"Hey Vaibhav, it's time for your afternoon insulin. Please check your dose, and log it once you're done. Lots of love!"};
+ if(h<21)return {title:"Hey Vaibhav! 🌆",text:"Hey Vaibhav, it's time for your evening insulin. Please check your dose, and log it once you're done. Lots of love!"};
+ return {title:"Hey Vaibhav! 🌙",text:"Hey Vaibhav, it's time for your night-time insulin. Please check your dose, and log it before you sleep. Sleep well. Lots of love!"};
+}
+function fillVoicePicker(){
+ const sel=$("voicePicker");if(!sel)return;
+ if(!canSpeak){$("voiceSettings").classList.add("hidden");return}
+ const vs=englishVoices(),cur=pickVoice();
+ sel.innerHTML=vs.length?vs.map(v=>`<option value="${escapeHtml(v.name)}"${cur&&v.name===cur.name?" selected":""}>${escapeHtml(v.name)} (${escapeHtml(v.lang)})${FEMALE_HINT.test(v.name)?" ♀":""}</option>`).join(""):'<option value="">Phone default voice</option>';
+}
+if(canSpeak){speechSynthesis.addEventListener?.("voiceschanged",fillVoicePicker);setTimeout(fillVoicePicker,600)}
+
+function stopAlarm(){clearTimeout(alarmLoop);clearTimeout(alarmStop);alarmLoop=null;if(navigator.vibrate)navigator.vibrate(0);if(canSpeak)speechSynthesis.cancel();if($("alarmDialog").open)$("alarmDialog").close()}
 function ringAlarm(slot,key){
- activeAlarmKey=key;
- const message="Please check Vaibhav's prescribed insulin schedule and record the dose actually given.";
- $("alarmTitle").textContent=`${slot.label} insulin check`;$("alarmText").textContent=message;
+ activeAlarmKey=key;const msg=alarmMessage(slot);activeAlarmMsg=msg;
+ $("alarmTitle").textContent=msg.title;$("alarmText").textContent=msg.text;$("alarmTime").textContent=slot.label&&slot.label!=="Test"?`${slot.label} insulin reminder`:"Test reminder";
  if("Notification"in window&&Notification.permission==="granted"){
-  const opts={body:message,tag:key,renotify:true,requireInteraction:true,vibrate:[600,250,600,250,1200],icon:"icons/icon-192.png",badge:"icons/icon-192.png"};
-  if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(reg=>reg.showNotification("💉 Vaibhav Care · Insulin reminder",opts)).catch(()=>new Notification("💉 Vaibhav Care · Insulin reminder",opts));
-  else try{new Notification("💉 Vaibhav Care · Insulin reminder",opts)}catch(e){}
+  const opts={body:msg.text,tag:key,renotify:true,requireInteraction:true,vibrate:[300,150,300,150,600],icon:"icons/icon-192.png",badge:"icons/icon-192.png"};
+  const title=`💉 ${msg.title}`;
+  if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(reg=>reg.showNotification(title,opts)).catch(()=>new Notification(title,opts));
+  else try{new Notification(title,opts)}catch(e){}
  }
  unlockAudio();
- const buzz=()=>{beepOnce();if(navigator.vibrate)navigator.vibrate([600,250,600,250,1200])};
- buzz();clearInterval(alarmLoop);alarmLoop=setInterval(buzz,3500);
- clearTimeout(alarmStop);alarmStop=setTimeout(()=>{clearInterval(alarmLoop);if(navigator.vibrate)navigator.vibrate(0)},90000); // ring for up to 90 s
+ // Browsers only allow speech after the phone has been tapped once on this page.
+ const activated=!navigator.userActivation||navigator.userActivation.hasBeenActive;
+ $("alarmSpeak").textContent=activated?"🔊 Hear it again":"🔊 Tap to hear the message";
+ let rounds=0;
+ const cycle=()=>{rounds++;chimeOnce();if(navigator.vibrate)navigator.vibrate([300,150,300,150,600]);setTimeout(()=>speak(msg.text,()=>{if(rounds<4&&$("alarmDialog").open)alarmLoop=setTimeout(cycle,15000)}),1400)};
+ clearTimeout(alarmLoop);cycle();
+ clearTimeout(alarmStop);alarmStop=setTimeout(()=>{clearTimeout(alarmLoop);if(navigator.vibrate)navigator.vibrate(0)},120000); // repeats for up to 2 minutes
  if(!$("alarmDialog").open)$("alarmDialog").showModal();
 }
-$("alarmLog").onclick=()=>{stopAlarm();openEntry("insulin")};
-$("alarmDismiss").onclick=()=>stopAlarm();
-$("alarmSnooze").onclick=()=>{localStorage.setItem("vcSnooze",JSON.stringify({until:Date.now()+10*60000,key:activeAlarmKey}));stopAlarm();toast("Snoozed for 10 minutes.")};
+// Each choice gets a short spoken reply, so the reminder feels like a conversation.
+function replyThen(text,after){clearTimeout(alarmLoop);clearTimeout(alarmStop);if(navigator.vibrate)navigator.vibrate(0);if($("alarmDialog").open)$("alarmDialog").close();speak(text);after&&after()}
+$("alarmLog").onclick=()=>replyThen("Great job, Vaibhav! Let's log it now.",()=>openEntry("insulin"));
+$("alarmDismiss").onclick=()=>replyThen("Alright. Take care, Vaibhav.");
+$("alarmSnooze").onclick=()=>{localStorage.setItem("vcSnooze",JSON.stringify({until:Date.now()+10*60000,key:activeAlarmKey}));replyThen("Okay, I'll remind you again in ten minutes.");toast("Snoozed for 10 minutes.")};
+$("alarmSpeak").onclick=()=>{unlockAudio();if(activeAlarmMsg)speak(activeAlarmMsg.text);$("alarmSpeak").textContent="🔊 Hear it again"};
 $("testAlarmBtn").onclick=async()=>{if("Notification"in window&&Notification.permission==="default")await Notification.requestPermission();ringAlarm({label:"Test"},"vc-test-"+Date.now());updateReminderUI()};
+if($("voiceToggle")){
+ $("voiceToggle").checked=voiceOn();
+ $("voiceToggle").onchange=()=>{localStorage.setItem("vcSpeak",$("voiceToggle").checked?"on":"off");$("voicePicker").disabled=!$("voiceToggle").checked};
+ $("voicePicker").disabled=!voiceOn();
+ $("voicePicker").onchange=e=>{localStorage.setItem("vcVoiceName",e.target.value)};
+ $("voicePreview").onclick=()=>{unlockAudio();const was=voiceOn();if(!was)localStorage.setItem("vcSpeak","on");speak(alarmMessage(null).text);if(!was)localStorage.setItem("vcSpeak","off")};
+}
 function checkDailyReminders(){
  renderReminderSlots();
  if(!remindersOn())return;
