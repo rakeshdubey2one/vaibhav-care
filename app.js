@@ -282,15 +282,39 @@ function pickVoice(){
 }
 function speak(text,onEnd){
  if(!canSpeak||!voiceOn()){onEnd&&onEnd();return}
- try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang="en-IN";u.rate=0.9;u.pitch=1.12;u.volume=1;if(onEnd){u.onend=onEnd;u.onerror=onEnd}speechSynthesis.speak(u)}catch(e){onEnd&&onEnd()}
+ try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang="en-IN";u.rate=0.86;u.pitch=1.15;u.volume=1;if(onEnd){u.onend=onEnd;u.onerror=onEnd}speechSynthesis.speak(u)}catch(e){onEnd&&onEnd()}
 }
+// Warm, caring words that change with the time of day. A few variations each, so it never sounds like a recording.
+const ALARM_LINES={
+ morning:{title:"Good morning, Vaibhav ☀️",lines:[
+  "Good morning, Vaibhav. I hope you slept well, dear. It's time for your insulin. Take a moment, check your dose, and tap done once you've taken it.",
+  "Rise and shine, Vaibhav. A fresh new day is waiting for you. Before you begin, it's time for your insulin. Take it calmly, and let me know when you're done.",
+  "Good morning, dear. Just a gentle reminder, it's time for your insulin. Take care of yourself first, and then go and have a wonderful day."]},
+ afternoon:{title:"Hey Vaibhav 🌤️",lines:[
+  "Hey Vaibhav, I hope your day is going well. It's time for your afternoon insulin, dear. Take a little pause, check your dose, and tap done once you've taken it.",
+  "Vaibhav, dear, it's that time again, your afternoon insulin. I know you're busy, but this matters. Take it calmly, and let me know when you're done.",
+  "Hi Vaibhav. Just a soft reminder in the middle of your day. It's time for your insulin. You're doing so well, keep it up."]},
+ evening:{title:"Hey Vaibhav 🌆",lines:[
+  "Hey Vaibhav, I hope you had a good day, dear. It's time for your evening insulin. Check your dose, and tap done once you've taken it.",
+  "Good evening, Vaibhav. Time to slow down a little. It's time for your evening insulin. Take care of yourself, and let me know when you're done.",
+  "Vaibhav, dear, it's evening insulin time. Thank you for looking after yourself every single day. It truly means a lot."]},
+ night:{title:"Hey Vaibhav 🌙",lines:[
+  "Hey Vaibhav, it's almost time to rest, dear. Before you sleep, it's time for your night-time insulin. Check your dose, and tap done once you've taken it.",
+  "Vaibhav, the day is nearly done, and you did well today. One last thing, it's time for your night-time insulin. Then rest well, dear.",
+  "Good night soon, Vaibhav. Just a gentle reminder, it's time for your insulin before bed. Take it calmly, and sleep peacefully."]}
+};
 function alarmMessage(slot){
  const h=slot?.t?Number(slot.t.slice(0,2)):new Date().getHours();
- if(h<11)return {title:"Good morning, Vaibhav! ☀️",text:"Good morning Vaibhav! It's time for your insulin. Please check your dose, and log it in Vaibhav Care once you're done. Have a lovely day. Lots of love!"};
- if(h<16)return {title:"Hey Vaibhav! 🌤️",text:"Hey Vaibhav, it's time for your afternoon insulin. Please check your dose, and log it once you're done. Lots of love!"};
- if(h<21)return {title:"Hey Vaibhav! 🌆",text:"Hey Vaibhav, it's time for your evening insulin. Please check your dose, and log it once you're done. Lots of love!"};
- return {title:"Hey Vaibhav! 🌙",text:"Hey Vaibhav, it's time for your night-time insulin. Please check your dose, and log it before you sleep. Sleep well. Lots of love!"};
+ const part=h<11?"morning":h<16?"afternoon":h<21?"evening":"night";
+ const set=ALARM_LINES[part];
+ return {title:set.title,text:set.lines[Math.floor(Math.random()*set.lines.length)]};
 }
+const REPLIES={
+ done:["That's wonderful, Vaibhav. I'm proud of you. Let's note it down.","Well done, dear. Thank you for taking care of yourself. Let's write it down.","Perfect, Vaibhav. You're doing great. Let's log it now."],
+ snooze:["That's okay, dear. I'll check on you again in ten minutes.","No problem, Vaibhav. I'll gently remind you again in ten minutes."],
+ dismiss:["Alright, Vaibhav. Please take care of yourself, dear.","Okay, dear. Look after yourself."]
+};
+const pickLine=a=>a[Math.floor(Math.random()*a.length)];
 function fillVoicePicker(){
  const sel=$("voicePicker");if(!sel)return;
  if(!canSpeak){$("voiceSettings").classList.add("hidden");return}
@@ -321,9 +345,9 @@ function ringAlarm(slot,key){
 }
 // Each choice gets a short spoken reply, so the reminder feels like a conversation.
 function replyThen(text,after){clearTimeout(alarmLoop);clearTimeout(alarmStop);if(navigator.vibrate)navigator.vibrate(0);if($("alarmDialog").open)$("alarmDialog").close();speak(text);after&&after()}
-$("alarmLog").onclick=()=>replyThen("Great job, Vaibhav! Let's log it now.",()=>openEntry("insulin"));
-$("alarmDismiss").onclick=()=>replyThen("Alright. Take care, Vaibhav.");
-$("alarmSnooze").onclick=()=>{localStorage.setItem("vcSnooze",JSON.stringify({until:Date.now()+10*60000,key:activeAlarmKey}));replyThen("Okay, I'll remind you again in ten minutes.");toast("Snoozed for 10 minutes.")};
+$("alarmLog").onclick=()=>replyThen(pickLine(REPLIES.done),()=>openEntry("insulin"));
+$("alarmDismiss").onclick=()=>replyThen(pickLine(REPLIES.dismiss));
+$("alarmSnooze").onclick=()=>{localStorage.setItem("vcSnooze",JSON.stringify({until:Date.now()+10*60000,key:activeAlarmKey}));replyThen(pickLine(REPLIES.snooze));toast("I'll remind you again in 10 minutes.")};
 $("alarmSpeak").onclick=()=>{unlockAudio();if(activeAlarmMsg)speak(activeAlarmMsg.text);$("alarmSpeak").textContent="🔊 Hear it again"};
 $("testAlarmBtn").onclick=async()=>{if("Notification"in window&&Notification.permission==="default")await Notification.requestPermission();ringAlarm({label:"Test"},"vc-test-"+Date.now());updateReminderUI()};
 if($("voiceToggle")){
