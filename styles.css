@@ -28,17 +28,20 @@
 /* Consistent category chips across timeline, meal diary and history */
 .category-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:999px;font-size:10px;font-weight:800;line-height:1.2;margin:0 0 5px;border:1px solid transparent}
 .category-chip>span{font-size:12px}
-.chip-breakfast{background:#e1f3e9;color:#216849;border-color:#c7e7d5}
-.chip-snack{background:#f1e9fb;color:#65448a;border-color:#e3d5f3}
-.chip-lunch{background:#e2f0fb;color:#245b83;border-color:#cfe4f4}
-.chip-dinner{background:#fff0df;color:#8a541d;border-color:#f4dfc5}
-.chip-bedtime{background:#e8eafa;color:#4c558b;border-color:#d9ddf3}
+/* Meals: soft pastel chips, one colour per meal. Insulin: bold solid chips so medication stands out. */
+.chip-breakfast{background:#fff3cf;color:#8a5a00;border-color:#f5df9a}
+.chip-snack-am{background:#ffe6d6;color:#a2461a;border-color:#f8cdb2}
+.chip-lunch{background:#dcefff;color:#1d5c8f;border-color:#bcdcf7}
+.chip-snack-pm{background:#ffe1ec;color:#a0315f;border-color:#f8c4d8}
+.chip-dinner{background:#e4e2ff;color:#3d3596;border-color:#cbc7fa}
+.chip-bedtime{background:#f1e4fb;color:#74399c;border-color:#e2cbf4}
 .chip-meal{background:#e9f1ed;color:#45645a;border-color:#dce8e1}
-.chip-fiasp{background:#e0effb;color:#245b83;border-color:#cce2f4}
-.chip-tresiba{background:#f0e9fb;color:#67488b;border-color:#e1d6f3}
-.chip-glucose{background:#e2f2f2;color:#246b68;border-color:#cce8e6}
-.chip-sleep{background:#e9eafa;color:#4c558b;border-color:#d9ddf3}
-.chip-activity{background:#e6f2e9;color:#3c704b;border-color:#d2e8d8}
+.chip-fiasp{background:linear-gradient(135deg,#ff8a3d,#e8460f);color:#fff;border-color:#e2560f;box-shadow:0 2px 6px rgba(232,70,15,.25)}
+.chip-tresiba{background:linear-gradient(135deg,#3fb27f,#1d7f5a);color:#fff;border-color:#1f8a60;box-shadow:0 2px 6px rgba(29,127,90,.25)}
+.chip-insulin-other{background:linear-gradient(135deg,#7a8c99,#566773);color:#fff;border-color:#5d6e7a}
+.chip-glucose{background:#ffe3e3;color:#a12b33;border-color:#f7c6c9}
+.chip-sleep{background:#e6eaf3;color:#3e4a66;border-color:#d2d9e8}
+.chip-activity{background:#e5f6d9;color:#40701f;border-color:#cdebb7}
 .timeline-entry-title{display:block;font-weight:800;font-size:13px;margin:0 0 3px}
 .history-title{display:block;font-size:13px;margin:1px 0 4px}
 .history-filter{display:flex;align-items:end;gap:16px;margin:10px 0 16px}
@@ -71,3 +74,101 @@
 .timeline-time.entry-time-chip{min-width:0;text-align:center}
 .meal-list-item small .entry-time-chip{margin:2px 3px 2px 0}
 @media(max-width:520px){.meal-list-datebar{gap:6px}.meal-list-datebar .date-chip{flex:1;text-align:center}.meal-list-item small{display:block;line-height:1.8}}
+
+/* ===== v7: eye-catching overview, chip pickers, shared date bars, reminders & alarm ===== */
+.overview-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:4px 2px 12px}
+.overview-head h2{font:800 18px Manrope;letter-spacing:-.5px;margin:0}
+.metric-card{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;font:inherit;color:var(--ink);cursor:pointer;border-radius:20px;padding:13px 12px 12px;border:1px solid transparent;transition:transform .15s,box-shadow .15s;box-shadow:0 8px 22px rgba(25,58,49,.08)}
+.metric-card::after{content:"";position:absolute;right:-26px;top:-26px;width:82px;height:82px;border-radius:50%;background:rgba(255,255,255,.35)}
+.metric-card:active{transform:scale(.97)}
+.metric-card:focus-visible{outline:3px solid #8fc7b3;outline-offset:2px}
+.metric-top{display:flex;align-items:center;gap:6px;position:relative;z-index:1}
+.metric-icon{width:28px;height:28px;border-radius:10px;background:rgba(255,255,255,.75);display:grid;place-items:center;font-size:15px;box-shadow:0 2px 6px rgba(0,0,0,.06)}
+.metric-card .metric-label{font-size:10px;font-weight:800;letter-spacing:.3px;color:inherit;opacity:.85;text-transform:uppercase}
+.metric-card strong{display:flex;align-items:baseline;gap:4px;font:800 30px Manrope;letter-spacing:-1.2px;margin:4px 0 0;line-height:1}
+.metric-card strong em{font:700 10px "DM Sans";letter-spacing:0;font-style:normal;opacity:.7}
+.metric-pill{display:inline-block;font-size:9px;font-weight:800;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.7);white-space:nowrap}
+.metric-card small{display:block;font-size:9px;color:inherit;opacity:.72;margin-top:2px}
+.metric-glucose{background:linear-gradient(145deg,#eef3f2,#dde8e5);color:#36514b}
+.metric-glucose[data-level=range]{background:linear-gradient(145deg,#dcf7e8,#b5ebcf);color:#145c3b;border-color:#a6e0c2}
+.metric-glucose[data-level=low]{background:linear-gradient(145deg,#ffe1dd,#ffb9b0);color:#8e1f17;border-color:#f7a59b}
+.metric-glucose[data-level=high]{background:linear-gradient(145deg,#fff0cf,#ffd88a);color:#7a4a00;border-color:#f6cd75}
+.metric-glucose[data-level=low] .metric-pill{background:#c8372d;color:#fff}
+.metric-meals{background:linear-gradient(145deg,#fff1e4,#ffd7b8);color:#7b3d12;border-color:#f8c9a3}
+.metric-lows{background:linear-gradient(145deg,#e4f7ee,#c4ecd9);color:#1a5f42;border-color:#b0e1c9}
+.metric-lows[data-level=some]{background:linear-gradient(145deg,#ffe4e0,#ffbdb4);color:#8e1f17;border-color:#f7a59b}
+.metric-lows[data-level=some] .metric-pill{background:#c8372d;color:#fff}
+.meal-dots{display:flex;flex-wrap:wrap;gap:3px;min-height:20px}
+.meal-dots i{font-style:normal;width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:11px;border:1px solid}
+.meal-dots .dots-empty{font-size:9px;font-weight:800;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.7)}
+@media(max-width:420px){.metric-grid{gap:7px}.metric-card{padding:11px 9px;border-radius:17px}.metric-card strong{font-size:25px}.metric-icon{width:24px;height:24px;font-size:13px;border-radius:8px}.metric-card .metric-label{font-size:8.5px}.metric-pill{font-size:8px;padding:3px 6px}.meal-dots i{width:18px;height:18px;font-size:10px}}
+@media(min-width:600px){.metric-card strong{font-size:34px}}
+
+/* Quick-capture icons echo the chips */
+.quick-card.glucose{background:#ffe9e9}.quick-card.insulin{background:linear-gradient(145deg,#fff1e4,#e6f6ee)}.quick-card.activity{background:#ebf7e1}
+
+/* Timeline symbol picks up the entry's colour */
+.timeline-symbol{border:1px solid;font-size:16px}
+.entry-headline{display:block;font:800 13px Manrope;margin:1px 0 3px}
+.entry-headline.lvl-low{color:#b3261e}.entry-headline.lvl-high{color:#9a5c00}.entry-headline.lvl-range{color:#17744a}
+.lvl-tag{font:800 9px "DM Sans";padding:2px 6px;border-radius:999px;vertical-align:2px;margin-left:4px}
+.lvl-low .lvl-tag{background:#ffe1dd}.lvl-high .lvl-tag{background:#fff0cf}.lvl-range .lvl-tag{background:#dcf7e8}
+
+/* Chip pickers inside the entry form */
+.chip-picker{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 12px}
+.pick-chip{cursor:pointer;font-size:12px;padding:8px 12px;margin:0;opacity:.62;transition:transform .12s,opacity .12s,box-shadow .12s}
+.pick-chip>span{font-size:15px}
+.pick-chip.selected{opacity:1;transform:translateY(-1px);box-shadow:0 0 0 2px #fff,0 0 0 4px currentColor}
+.chip-fiasp.selected,.chip-tresiba.selected,.chip-insulin-other.selected{box-shadow:0 0 0 2px #fff,0 0 0 4px #17302e}
+
+/* Shared date bars */
+.date-arrow:disabled{opacity:.35;cursor:default}
+.list-datebar{margin:10px 0 8px;padding:9px;background:#f7faf7;border:1px solid var(--line);border-radius:14px}
+.list-datebar .date-chip{flex:1;text-align:center;font-size:11px}
+.is-disabled{opacity:.4;pointer-events:none}
+.history-all{display:flex;flex-direction:row;align-items:center;gap:8px;margin:6px 2px 10px;color:var(--muted)}
+.history-all input{width:18px;height:18px;margin:0;accent-color:var(--teal)}
+.kind-tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.kind-tabs button{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 11px;font-size:11px;font-weight:800;color:#4c625c}
+.kind-tabs button.active{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* Weekly overview */
+.week-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 12px}
+.week-stats div{background:#f4f8f5;border-radius:12px;padding:8px 6px;text-align:center}
+.week-stats b{display:block;font:800 16px Manrope}
+.week-stats span{display:block;font-size:8.5px;color:var(--muted);line-height:1.25;margin-top:2px}
+.week-stats .st-range{background:#e3f6ec}.week-stats .st-low{background:#ffe9e6}.week-stats .st-high{background:#fff3d9}
+.stat-empty{grid-column:1/-1;font-size:11px;color:var(--muted);padding:4px}
+.chart-wrap,.chart-wrap canvas{height:190px}
+.chart-legend{display:flex;gap:14px;justify-content:center;font-size:9px;color:var(--muted);margin:6px 0 2px}
+.chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.lg-low{background:#d9443a}.lg-range{background:#2f9e6b}.lg-high{background:#e08a16}
+.panel-actions{margin-top:10px}
+@media(max-width:480px){.week-stats{grid-template-columns:repeat(3,1fr)}.week-stats div:nth-child(n+4){grid-column:span 1}}
+
+/* Reminders */
+.reminder-times .slot{display:flex;flex-direction:column;align-items:center;gap:3px;border-radius:14px;padding:10px 5px;border:1px solid #dcebe1;background:#f4f8f5;color:#285d4d}
+.reminder-times .slot b{font:800 13px Manrope}
+.reminder-times .slot small{font-size:9px;font-weight:800}
+.slot-done{background:#dcf7e8!important;border-color:#a6e0c2!important;color:#145c3b!important}
+.slot-due{background:#fff0cf!important;border-color:#f6cd75!important;color:#7a4a00!important;animation:pulse 1.6s infinite}
+.slot-missed{background:#fff4f2!important;border-color:#f3cfc9!important;color:#9b3a30!important}
+@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(246,205,117,.35)}}
+.reminder-actions{display:flex;gap:8px;margin:6px 0 4px}
+.calendar-backup{margin-top:10px;background:#f6f9ff;border:1px solid #dde6f6;border-radius:14px;padding:10px 12px}
+.calendar-backup summary{cursor:pointer;font-size:11px;font-weight:800;color:#2c4f86}
+.calendar-links{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+.cal-link{display:block;text-align:center;text-decoration:none;font-size:11px;font-weight:800;color:#1d5c8f;background:#fff;border:1px solid #bcdcf7;border-radius:12px;padding:10px 6px}
+.reminder-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(135deg,#fff0cf,#ffe0a8);border:1px solid #f6cd75;color:#6b4100;border-radius:16px;padding:11px 13px;margin:-6px 0 14px;font-size:12px;animation:pulse 1.6s infinite}
+.banner-btn{border:0;background:#7a4a00;color:#fff;border-radius:999px;padding:8px 12px;font-size:11px;font-weight:800;flex:none}
+.install-btn{background:var(--teal);color:#fff;border-color:var(--teal)}
+
+/* Full-screen alarm */
+.alarm-dialog{width:min(420px,calc(100% - 24px))}
+.alarm-content{padding:26px 22px 20px;text-align:center;background:linear-gradient(180deg,#fff7e8,#fff)}
+.alarm-bell{width:78px;height:78px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;font-size:38px;background:linear-gradient(135deg,#ff8a3d,#e8460f);box-shadow:0 0 0 0 rgba(232,70,15,.5);animation:ring 1.2s infinite}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(232,70,15,.45);transform:rotate(0)}15%{transform:rotate(-12deg)}30%{transform:rotate(12deg)}45%{transform:rotate(0)}100%{box-shadow:0 0 0 22px rgba(232,70,15,0)}}
+.alarm-content h2{font:800 22px Manrope;margin:0 0 6px}
+.alarm-content p{font-size:12px;color:#5a6b66;line-height:1.5;margin:0 0 6px}
+.alarm-row{display:flex;gap:8px;justify-content:center;margin-top:10px}
+.alarm-row button{flex:1;padding:10px}

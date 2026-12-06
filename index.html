@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#102b2a">
   <meta name="description" content="Private family diabetes and nutrition tracker">
+  <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
   <title>Vaibhav Care</title>
 </head>
@@ -14,6 +17,7 @@
     <header class="topbar">
       <div class="brand-mark">VC</div>
       <div class="brand-copy"><strong>Vaibhav Care</strong><span>Family health companion</span></div>
+      <button id="installBtn" class="top-action install-btn hidden" type="button">⤓ Install app</button>
       <button id="signInBtn" class="top-action">Sign in</button>
       <button id="signOutBtn" class="top-action hidden">Sign out</button>
     </header>
@@ -33,22 +37,31 @@
         <span class="date-label" id="todayLabel"></span>
       </section>
 
+      <div id="reminderBanner" class="reminder-banner hidden" role="alert"></div>
+
+      <section class="overview-head">
+        <div><p class="eyebrow" id="overviewEyebrow">TODAY AT A GLANCE</p><h2>Overview</h2></div>
+        <div class="date-controls" data-datebar><button type="button" class="date-arrow" data-shift="-1" aria-label="Previous day">‹</button><label class="date-chip"><span data-date-label>Today</span><input type="date" data-date-input aria-label="Choose date"></label><button type="button" class="date-arrow" data-shift="1" aria-label="Next day">›</button><button type="button" class="today-shortcut hidden" data-date-today>Today</button></div>
+      </section>
       <section class="metric-grid">
-        <article class="metric-card">
-          <span class="metric-label">Latest glucose</span>
-          <strong id="latestGlucose">—</strong>
-          <small>mg/dL · latest entry</small>
-        </article>
-        <button class="metric-card metric-button" id="mealMetric" type="button" aria-label="View and edit today's meal entries">
-          <span class="metric-label">Meals logged · tap to view</span>
-          <strong id="mealCount">0</strong>
-          <small>today · view / edit</small>
+        <button class="metric-card metric-glucose" id="glucoseMetric" type="button" data-level="none" aria-label="View glucose readings for the selected day">
+          <span class="metric-top"><span class="metric-icon">🩸</span><span class="metric-label">Glucose</span></span>
+          <strong><span id="latestGlucose">—</span><em>mg/dL</em></strong>
+          <span class="metric-pill" id="glucoseState">No reading</span>
+          <small id="glucoseMeta">latest of the day</small>
         </button>
-        <article class="metric-card">
-          <span class="metric-label">Low events</span>
-          <strong id="lowCount">0</strong>
-          <small>below 70 mg/dL · today</small>
-        </article>
+        <button class="metric-card metric-meals" id="mealMetric" type="button" aria-label="View and edit meal entries for the selected day">
+          <span class="metric-top"><span class="metric-icon">🍽️</span><span class="metric-label">Meals</span></span>
+          <strong><span id="mealCount">0</span><em>logged</em></strong>
+          <span class="meal-dots" id="mealDots" aria-hidden="true"></span>
+          <small id="mealMeta">tap to view / edit</small>
+        </button>
+        <button class="metric-card metric-lows" id="lowMetric" type="button" data-level="zero" aria-label="View readings below 70 for the selected day">
+          <span class="metric-top"><span class="metric-icon">⚠️</span><span class="metric-label">Low events</span></span>
+          <strong><span id="lowCount">0</span><em>&lt; 70</em></strong>
+          <span class="metric-pill" id="lowState">None recorded</span>
+          <small id="lowMeta">below 70 mg/dL</small>
+        </button>
       </section>
 
       <section class="section-head">
@@ -56,27 +69,36 @@
       </section>
       <section class="quick-grid">
         <button class="quick-card meal" data-open="meal"><span class="quick-icon">🍽️</span><b>Food & meals</b><small>What and how much?</small><span class="plus">＋</span></button>
-        <button class="quick-card glucose" data-open="glucose"><span class="quick-icon">◉</span><b>Glucose</b><small>Reading and context</small><span class="plus">＋</span></button>
-        <button class="quick-card insulin" data-open="insulin"><span class="quick-icon">✳</span><b>Insulin</b><small>Record prescribed dose</small><span class="plus">＋</span></button>
-        <button class="quick-card activity" data-open="activity"><span class="quick-icon">↗</span><b>Activity & sleep</b><small>Movement and rest</small><span class="plus">＋</span></button>
+        <button class="quick-card glucose" data-open="glucose"><span class="quick-icon">🩸</span><b>Glucose</b><small>Reading and context</small><span class="plus">＋</span></button>
+        <button class="quick-card insulin" data-open="insulin"><span class="quick-icon">💉</span><b>Insulin</b><small>Record prescribed dose</small><span class="plus">＋</span></button>
+        <button class="quick-card activity" data-open="activity"><span class="quick-icon">🏃</span><b>Activity & sleep</b><small>Movement and rest</small><span class="plus">＋</span></button>
       </section>
 
       <section class="panel">
-        <div class="panel-heading timeline-heading"><div><p class="eyebrow" id="timelineEyebrow">TODAY</p><h2>Daily timeline</h2></div><div class="date-controls"><button type="button" id="previousDay" class="date-arrow" aria-label="Previous day">‹</button><label class="date-chip" for="selectedDateInput"><span id="selectedDateLabel">Today</span><input id="selectedDateInput" type="date" aria-label="Choose timeline date"></label><button type="button" id="nextDay" class="date-arrow" aria-label="Next day">›</button><button type="button" id="todayShortcut" class="today-shortcut hidden">Today</button></div></div>
+        <div class="panel-heading timeline-heading"><div><p class="eyebrow" id="timelineEyebrow">TODAY</p><h2>Daily timeline</h2></div><div class="date-controls" data-datebar><button type="button" class="date-arrow" data-shift="-1" aria-label="Previous day">‹</button><label class="date-chip"><span data-date-label>Today</span><input type="date" data-date-input aria-label="Choose timeline date"></label><button type="button" class="date-arrow" data-shift="1" aria-label="Next day">›</button><button type="button" class="today-shortcut hidden" data-date-today>Today</button></div></div>
         <div id="timeline" class="timeline empty-state">Sign in and add the first entry to start Vaibhav's timeline.</div>
       </section>
 
       <section class="panel">
-        <div class="panel-heading"><div><p class="eyebrow">WEEKLY OVERVIEW</p><h2>Patterns, not isolated numbers</h2></div><button type="button" class="edit-btn" id="exportReportBtn">Download doctor summary</button></div>
-        <div class="chart-wrap"><canvas id="trendChart" height="170" aria-label="Recent glucose readings chart"></canvas></div>
+        <div class="panel-heading timeline-heading"><div><p class="eyebrow">WEEKLY OVERVIEW</p><h2>Patterns, not isolated numbers</h2></div><div class="date-controls" data-datebar data-week><button type="button" class="date-arrow" data-shift="-7" aria-label="Previous week">‹</button><label class="date-chip"><span data-date-label>This week</span><input type="date" data-date-input aria-label="Choose the last day of the week"></label><button type="button" class="date-arrow" data-shift="7" aria-label="Next week">›</button><button type="button" class="today-shortcut hidden" data-date-today>Today</button></div></div>
+        <div class="week-stats" id="weekStats"></div>
+        <div class="chart-wrap"><canvas id="trendChart" height="190" aria-label="Glucose readings for the selected week"></canvas></div>
+        <div class="chart-legend"><span><i class="lg-low"></i>Below 70</span><span><i class="lg-range"></i>70–180</span><span><i class="lg-high"></i>Above 180</span></div>
+        <div class="panel-actions"><button type="button" class="edit-btn" id="exportReportBtn">⤓ Download doctor summary (CSV)</button></div>
         <p class="chart-note">This chart displays manually logged readings only. Libre 2 continuous data is not automatically imported. The CSV summary includes recorded meals, glucose, insulin, activity and sleep for clinician review.</p>
       </section>
 
       <section class="panel reminder-panel">
-        <div class="panel-heading"><div><p class="eyebrow">DAILY ROUTINE</p><h2>Insulin reminders</h2></div><label class="reminder-switch"><input type="checkbox" id="reminderToggle"><span>Enable on this device</span></label></div>
-        <div class="reminder-times"><span>7:00 AM</span><span>1:00 PM</span><span>7:00 PM</span><span>10:00 PM</span></div>
+        <div class="panel-heading"><div><p class="eyebrow">DAILY ROUTINE</p><h2>Insulin reminders</h2></div><label class="reminder-switch"><input type="checkbox" id="reminderToggle"><span>Alarm on this device</span></label></div>
+        <div class="reminder-times" id="reminderSlots"></div>
         <p class="field-hint" id="reminderStatus">Reminders are off on this device.</p>
-        <p class="fine-print">Notifications and vibration work while Vaibhav Care is open. Reliable alarms when the app/browser is fully closed need a push-notification server setup. These are prompts to check the prescribed schedule, not dosing instructions.</p>
+        <div class="reminder-actions"><button type="button" class="edit-btn" id="testAlarmBtn">🔔 Test alarm</button></div>
+        <details class="calendar-backup">
+          <summary>📅 Back-up alarms that ring even when the app is closed</summary>
+          <p class="field-hint">Browsers can't guarantee an alarm when the app is fully closed. As a dependable back-up, add each time below as a <b>daily repeating Google Calendar event</b> on Vaibhav's phone. When the event form opens, set the notification to <b>"At time of event"</b> and save.</p>
+          <div class="calendar-links" id="calendarLinks"></div>
+        </details>
+        <p class="fine-print">The in-app alarm (sound, vibration and notification) works while Vaibhav Care is open or recently used. These are prompts to check the prescribed schedule, not dosing instructions.</p>
       </section>
 
       <section class="panel insight-panel">
@@ -107,26 +129,39 @@
     </form>
   </dialog>
 
-  <dialog id="mealListDialog">
+  <dialog id="dayListDialog">
     <div class="list-dialog-content">
-      <div class="dialog-head"><div><p class="eyebrow">SELECTED DAY FOOD DIARY</p><h2>Meal entries</h2></div><button type="button" class="close-btn" id="closeMealList">×</button></div>
-      <div class="meal-list-datebar" aria-label="Choose meal diary date">
-        <button type="button" id="mealListPreviousDay" class="date-arrow" aria-label="Previous day">‹</button>
-        <label class="date-chip" for="mealListDateInput"><span id="mealListDateLabel">Today</span><input id="mealListDateInput" type="date" aria-label="Choose meal diary date"></label>
-        <button type="button" id="mealListNextDay" class="date-arrow" aria-label="Next day">›</button>
-        <button type="button" id="mealListToday" class="today-shortcut hidden">Today</button>
+      <div class="dialog-head"><div><p class="eyebrow" id="dayListEyebrow">FOOD DIARY</p><h2 id="dayListTitle">Meal entries</h2></div><button type="button" class="close-btn" id="closeDayList">×</button></div>
+      <div class="kind-tabs" id="dayListTabs" role="tablist">
+        <button type="button" data-kind="meal" role="tab">🍽️ Meals</button>
+        <button type="button" data-kind="glucose" role="tab">🩸 Glucose</button>
+        <button type="button" data-kind="insulin" role="tab">💉 Insulin</button>
+        <button type="button" data-kind="low" role="tab">⚠️ Lows</button>
       </div>
-      <p class="field-hint">Browse meals by date here, or edit/delete an individual entry.</p>
-      <div id="mealList" class="meal-list"></div>
+      <div class="list-datebar date-controls" data-datebar><button type="button" class="date-arrow" data-shift="-1" aria-label="Previous day">‹</button><label class="date-chip"><span data-date-label>Today</span><input type="date" data-date-input aria-label="Choose date"></label><button type="button" class="date-arrow" data-shift="1" aria-label="Next day">›</button><button type="button" class="today-shortcut hidden" data-date-today>Today</button></div>
+      <p class="field-hint" id="dayListSummary"></p>
+      <div id="dayList" class="meal-list"></div>
     </div>
   </dialog>
 
   <dialog id="historyDialog">
     <div class="list-dialog-content">
       <div class="dialog-head"><div><p class="eyebrow">FAMILY RECORDS</p><h2>All entries</h2></div><button type="button" class="close-btn" id="closeHistory">×</button></div>
-      <p class="field-hint">Choose a date to review that day's records, or select All dates. Edit or delete accidental duplicates.</p>
-      <div class="history-filter"><label>Date<input type="date" id="historyDate"></label><label class="check-label"><input type="checkbox" id="historyAllDates"> All dates</label></div>
+      <p class="field-hint">Step through the days, or select All dates. Edit or delete accidental duplicates.</p>
+      <div class="list-datebar date-controls" data-datebar id="historyDateBar"><button type="button" class="date-arrow" data-shift="-1" aria-label="Previous day">‹</button><label class="date-chip"><span data-date-label>Today</span><input type="date" data-date-input aria-label="Choose history date"></label><button type="button" class="date-arrow" data-shift="1" aria-label="Next day">›</button><button type="button" class="today-shortcut hidden" data-date-today>Today</button></div>
+      <label class="check-label history-all"><input type="checkbox" id="historyAllDates"> Show all dates</label>
       <div id="historyList" class="meal-list"></div>
+    </div>
+  </dialog>
+
+  <dialog id="alarmDialog" class="alarm-dialog">
+    <div class="alarm-content">
+      <div class="alarm-bell" aria-hidden="true">💉</div>
+      <p class="eyebrow">INSULIN REMINDER</p>
+      <h2 id="alarmTitle">7:00 AM check</h2>
+      <p id="alarmText">Please check Vaibhav's prescribed insulin schedule and record the dose actually given.</p>
+      <button type="button" class="primary-btn" id="alarmLog">Log dose now</button>
+      <div class="alarm-row"><button type="button" class="edit-btn" id="alarmSnooze">Snooze 10 min</button><button type="button" class="delete-btn" id="alarmDismiss">Dismiss</button></div>
     </div>
   </dialog>
 

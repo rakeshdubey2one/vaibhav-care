@@ -7,28 +7,96 @@ const firebaseConfig={apiKey:"AIzaSyDpDY7Io9AHp1CHxVm3s6JE5acc9UkcIxU",authDomai
 const allowedEmails=["rakeshdubey2one@gmail.com","reenadubey211@gmail.com","vaibhavpdubey@gmail.com"];
 const configured=!Object.values(firebaseConfig).some(v=>v.startsWith("REPLACE_"));
 let auth,db,currentUser=null,unsubscribe=null,unsubscribeFoods=null,entries=[],foodLibrary=[],editingId=null;
-let selectedDate=new Date(); selectedDate.setHours(0,0,0,0);
+let selectedDate=startOfDay(new Date());
+let dayListKind="meal";
+const REMINDER_SLOTS=[{t:"07:00",label:"7:00 AM"},{t:"13:00",label:"1:00 PM"},{t:"19:00",label:"7:00 PM"},{t:"22:00",label:"10:00 PM"}];
+const LATE_WINDOW_MIN=30; // still ring if the app is opened up to 30 min after a reminder time
 const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,"0");
 const localInputValue=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
-const today=new Date();$("todayLabel").textContent=today.toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"});
+$("todayLabel").textContent=new Date().toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"});
 const starterFoods=["Idli","Dosa","Sambar","Coconut chutney","Rice","Chapati","Roti","Dal","Curd","Milk","Bread","Egg","Banana","Apple","Upma","Poha","Oats","Chicken","Fish","Vegetables","Biryani"];
 const schemas={
  meal:{title:"Food & meal",eyebrow:"NUTRITION LOG",fields:`<label>Meal<select id="mealType" required><option>Breakfast</option><option>Mid-morning snack</option><option>Lunch</option><option>Evening snack</option><option>Dinner</option><option>Bedtime snack</option></select></label><div class="meal-items-head"><b>Food items</b><span>Add each item separately</span></div><datalist id="foodSuggestions"></datalist><div id="mealItems" class="meal-items"></div><button type="button" id="addMealItem" class="add-item-btn">＋ Add another food item</button><p class="field-hint">Use the microphone for food, portion or notes. Check the recognised text before saving.</p><p class="field-hint">Food names are saved to the shared family food library as you log them. Carbohydrates are optional; enter them only when known.</p>`},
  glucose:{title:"Glucose reading",eyebrow:"GLUCOSE LOG",fields:`<div class="field-row"><label>Glucose (mg/dL)<input id="glucose" type="number" min="20" max="600" required placeholder="e.g. 145"></label><label>Source<select id="source"><option>Libre 2</option><option>Finger-prick meter</option><option>Other</option></select></label></div><label>When was it taken?<select id="glucoseContext"><option>Fasting</option><option>Before meal</option><option>1–2 hours after meal</option><option>Bedtime</option><option>Overnight</option><option>During symptoms</option><option>After treating a low</option><option>Other</option></select></label><p class="field-hint">Enter the value and time shown by Libre 2 or your meter. This does not import continuous sensor data automatically.</p>`},
- insulin:{title:"Insulin record",eyebrow:"MEDICATION LOG",fields:`<div class="field-row"><label>Insulin<select id="insulinType"><option>Fiasp</option><option>Tresiba</option><option>Other</option></select></label><label>Dose (units)<input id="dose" type="number" min="0" max="200" step="0.5" required placeholder="As prescribed"></label></div><label>Administration site (optional)<input id="site" placeholder="e.g. abdomen / thigh"></label><p class="field-hint">Record the dose actually administered. Use the clinician's instructions for all treatment decisions.</p>`},
+ insulin:{title:"Insulin record",eyebrow:"MEDICATION LOG",fields:`<label>Insulin<select id="insulinType"><option>Fiasp</option><option>Tresiba</option><option>Other</option></select></label><div class="field-row"><label>Dose (units)<input id="dose" type="number" min="0" max="200" step="0.5" required placeholder="As prescribed"></label><label>Administration site (optional)<input id="site" placeholder="e.g. abdomen / thigh"></label></div><p class="field-hint">Record the dose actually administered. Use the clinician's instructions for all treatment decisions.</p>`},
  activity:{title:"Activity & sleep",eyebrow:"MOVEMENT & REST",fields:`<label>What are you recording?<select id="activityType"><option>Walking</option><option>Sports</option><option>Workout</option><option>Cycling</option><option>Other activity</option><option>Sleep</option></select></label><div id="activityFields"><div class="field-row"><label>Duration (minutes)<input id="duration" type="number" min="1" placeholder="e.g. 30"></label><label>Intensity<select id="intensity"><option>Light</option><option>Moderate</option><option>Vigorous</option></select></label></div><p class="field-hint">Intensity describes effort level. Add relevant context in notes if useful.</p></div><div id="sleepFields" class="hidden"><div class="field-row"><label>Sleep start<input id="sleepStart" type="datetime-local"></label><label>Sleep end / wake-up<input id="sleepEnd" type="datetime-local"></label></div><label>Sleep duration (calculated)<input id="sleepDuration" type="text" readonly placeholder="Choose start and end times"></label><p class="field-hint">Duration is calculated automatically. No activity intensity is needed for sleep.</p></div>`}
 };
 
-document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>openEntry(b.dataset.open)));
-function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),3000)}
-function dateKey(d){const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`}
+/* ---------- Category look: one colour + icon per meal type and per insulin ---------- */
+const MEAL_META={
+ "Breakfast":{icon:"🍳",cls:"chip-breakfast"},
+ "Mid-morning snack":{icon:"🍪",cls:"chip-snack-am"},
+ "Lunch":{icon:"🍛",cls:"chip-lunch"},
+ "Evening snack":{icon:"🥨",cls:"chip-snack-pm"},
+ "Dinner":{icon:"🍽️",cls:"chip-dinner"},
+ "Bedtime snack":{icon:"🥛",cls:"chip-bedtime"}
+};
+const INSULIN_META={
+ "Fiasp":{icon:"⚡",cls:"chip-fiasp",sub:"rapid"},
+ "Tresiba":{icon:"⏳",cls:"chip-tresiba",sub:"basal"},
+ "Other":{icon:"💉",cls:"chip-insulin-other",sub:""}
+};
+function categoryMeta(x){
+ if(x.type==="insulin"){const known=INSULIN_META[x.insulin];const m=known||INSULIN_META.Other;return {label:known&&m.sub?`${x.insulin} · ${m.sub}`:(x.insulin||"Insulin"),icon:m.icon,cls:m.cls};}
+ if(x.type==="meal"){const m=MEAL_META[x.meal]||{icon:"🍽️",cls:"chip-meal"};return {label:x.meal||"Meal",icon:m.icon,cls:m.cls};}
+ if(x.type==="glucose")return {label:"Glucose",icon:"🩸",cls:"chip-glucose"};
+ if(x.activity==="Sleep")return {label:"Sleep",icon:"🌙",cls:"chip-sleep"};
+ return {label:x.activity||"Activity",icon:"🏃",cls:"chip-activity"};
+}
+function categoryChip(x){const m=categoryMeta(x);return `<span class="category-chip ${m.cls}"><span>${m.icon}</span>${escapeHtml(m.label)}</span>`}
+function entryTimeChip(x,includeDate=true){const m=categoryMeta(x);const stamp=includeDate?formatDateTime(x.occurredAt):formatClock(x.occurredAt);return `<span class="entry-time-chip ${m.cls}">${escapeHtml(stamp)}</span>`}
+function glucoseLevel(v){if(v==null||isNaN(v))return "none";return v<70?"low":v>180?"high":"range"}
+const LEVEL_TEXT={low:"Below 70",range:"In range",high:"Above 180",none:"No reading"};
+
+// Replace a <select> with tappable colour chips (the select stays as the source of truth).
+function chipPicker(selectId,metaFor){
+ const sel=$(selectId);if(!sel)return;
+ const host=sel.closest("label")||sel;
+ sel.classList.add("hidden");
+ const wrap=document.createElement("div");wrap.className="chip-picker";wrap.setAttribute("role","radiogroup");wrap.setAttribute("aria-label",(host.firstChild?.nodeType===3?host.firstChild.textContent.trim():"")||"Choose");
+ [...sel.options].forEach(o=>{const m=metaFor(o.value);const b=document.createElement("button");b.type="button";b.className=`category-chip pick-chip ${m.cls}`;b.setAttribute("role","radio");b.dataset.value=o.value;b.innerHTML=`<span>${m.icon}</span>${escapeHtml(m.label)}`;b.onclick=()=>{sel.value=o.value;sel.dispatchEvent(new Event("change"))};wrap.appendChild(b)});
+ const sync=()=>wrap.querySelectorAll(".pick-chip").forEach(b=>{const on=b.dataset.value===sel.value;b.classList.toggle("selected",on);b.setAttribute("aria-checked",String(on))});
+ sel.addEventListener("change",sync);host.after(wrap);sync();
+}
+function defaultMealForNow(){const h=new Date().getHours();return h<10?"Breakfast":h<12?"Mid-morning snack":h<15?"Lunch":h<19?"Evening snack":h<22?"Dinner":"Bedtime snack"}
+
+/* ---------- Shared date navigation (every date bar on the page stays in sync) ---------- */
+function startOfDay(d){const x=new Date(d);x.setHours(0,0,0,0);return x}
+function dateKey(d){const x=new Date(d);return `${x.getFullYear()}-${pad(x.getMonth()+1)}-${pad(x.getDate())}`}
 function sameDay(a,b){return dateKey(a)===dateKey(b)}
-function updateDateControls(){const today0=new Date();today0.setHours(0,0,0,0);const isToday=sameDay(selectedDate,today0);$("selectedDateLabel").textContent=isToday?"Today":selectedDate.toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"});$("selectedDateInput").value=dateKey(selectedDate);$("todayShortcut").classList.toggle("hidden",isToday);$("timelineEyebrow").textContent=isToday?"TODAY":"SELECTED DAY";}
-$("previousDay").addEventListener("click",()=>{selectedDate.setDate(selectedDate.getDate()-1);render()});
-$("nextDay").addEventListener("click",()=>{selectedDate.setDate(selectedDate.getDate()+1);render()});
-$("selectedDateInput").addEventListener("change",e=>{if(e.target.value){const [y,m,d]=e.target.value.split("-").map(Number);selectedDate=new Date(y,m-1,d);render()}});
-$("todayShortcut").addEventListener("click",()=>{selectedDate=new Date();selectedDate.setHours(0,0,0,0);render()});
-async function deleteEntry(id){if(!currentUser||!id)return;if(!confirm("Delete this record permanently? This cannot be undone."))return;try{await deleteDoc(doc(db,"families","vaibhav-care","entries",id));toast("Entry deleted.");render();if($("historyDialog").open)openHistory(false);if($("mealListDialog").open)openMealList(false)}catch(err){console.error(err);toast("Could not delete this entry. Please try again.")}}
+function isSelectedToday(){return sameDay(selectedDate,new Date())}
+function selectedDateText(){return isSelectedToday()?"Today":selectedDate.toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}
+function weekRange(){const end=new Date(selectedDate);end.setHours(23,59,59,999);const start=startOfDay(selectedDate);start.setDate(start.getDate()-6);return {start,end}}
+function weekText(){const {start,end}=weekRange();const f=d=>d.toLocaleDateString("en-IN",{day:"numeric",month:"short"});return isSelectedToday()?`Last 7 days`:`${f(start)} – ${f(end)}`}
+function setSelectedDate(d){const today=startOfDay(new Date());let x=startOfDay(d);if(x>today)x=today;selectedDate=x;refreshAll()}
+function syncDateBars(){
+ const isToday=isSelectedToday();
+ document.querySelectorAll("[data-datebar]").forEach(bar=>{
+  const week=bar.hasAttribute("data-week");
+  bar.querySelector("[data-date-label]").textContent=week?weekText():selectedDateText();
+  const inp=bar.querySelector("[data-date-input]");inp.value=dateKey(selectedDate);inp.max=dateKey(new Date());
+  bar.querySelectorAll("[data-shift]").forEach(b=>{if(Number(b.dataset.shift)>0)b.disabled=isToday});
+  bar.querySelector("[data-date-today]").classList.toggle("hidden",isToday);
+ });
+ $("timelineEyebrow").textContent=isToday?"TODAY":"SELECTED DAY";
+ $("overviewEyebrow").textContent=isToday?"TODAY AT A GLANCE":selectedDate.toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long"}).toUpperCase();
+}
+document.addEventListener("click",e=>{
+ const shift=e.target.closest("[data-datebar] [data-shift]");
+ if(shift){const d=new Date(selectedDate);d.setDate(d.getDate()+Number(shift.dataset.shift));setSelectedDate(d);return}
+ if(e.target.closest("[data-datebar] [data-date-today]"))setSelectedDate(new Date());
+});
+document.addEventListener("change",e=>{
+ const inp=e.target.closest("[data-datebar] [data-date-input]");
+ if(inp&&inp.value){const [y,m,d]=inp.value.split("-").map(Number);setSelectedDate(new Date(y,m-1,d))}
+});
+function refreshAll(){render();if($("dayListDialog").open)openDayList(dayListKind,false);if($("historyDialog").open)openHistory(false)}
+
+/* ---------- Entry form ---------- */
+document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>openEntry(b.dataset.open)));
+function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").classList.remove("show"),3000)}
+async function deleteEntry(id){if(!currentUser||!id)return;if(!confirm("Delete this record permanently? This cannot be undone."))return;try{await deleteDoc(doc(db,"families","vaibhav-care","entries",id));toast("Entry deleted.");refreshAll()}catch(err){console.error(err);toast("Could not delete this entry. Please try again.")}}
 
 function escapeHtml(s=""){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function foodKey(s){return s.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"").slice(0,100)||"food"}
@@ -38,7 +106,20 @@ function getMealItems(){return [...document.querySelectorAll(".meal-item-row")].
 function startDictation(input,status){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){status.textContent="Voice input isn't available in this browser. Please type instead.";return;}const rec=new SR();rec.lang=$("voiceLanguage")?.value||localStorage.getItem("vcVoiceLanguage")||"en-IN";rec.interimResults=false;rec.maxAlternatives=1;status.textContent="Listening… speak now.";rec.onresult=e=>{const spoken=e.results?.[0]?.[0]?.transcript||"";if(spoken){input.value=input.value?`${input.value} ${spoken}`:spoken;input.dispatchEvent(new Event("input",{bubbles:true}));}status.textContent=spoken?`Recognised: ${spoken} — please check it.`:"No speech detected.";};rec.onerror=e=>{status.textContent=e.error==="not-allowed"?"Microphone permission denied. Allow microphone access in browser settings.":`Voice input issue (${e.error}). You can type instead.`};rec.onend=()=>{if(status.textContent==="Listening… speak now.")status.textContent="No speech detected. Try again or type."};try{rec.start()}catch(e){status.textContent="Microphone is busy. Try again."}}
 function addVoiceControls(root){root.querySelectorAll('input:not([type=number]):not([type=datetime-local]):not([type=date]):not([type=time]):not([readonly]):not([type=hidden]),textarea').forEach(input=>{if(input.classList.contains("meal-food")||input.closest(".voice-input-wrap"))return;const wrap=document.createElement("div");wrap.className="voice-input-wrap";input.parentNode.insertBefore(wrap,input);wrap.appendChild(input);const btn=document.createElement("button");btn.type="button";btn.className="field-mic-btn";btn.textContent="🎙";btn.title="Speak instead of typing";btn.setAttribute("aria-label","Speak into this field");const status=document.createElement("span");status.className="voice-status";status.setAttribute("aria-live","polite");wrap.append(btn);wrap.after(status);btn.addEventListener("click",()=>startDictation(input,status));});}
 function autoSizeTextareas(root){root.querySelectorAll("textarea").forEach(t=>{const fit=()=>{t.style.height="auto";t.style.height=Math.max(76,t.scrollHeight)+"px"};t.addEventListener("input",fit);fit()})}
-function openEntry(type,entry=null){const s=schemas[type];if(!s)return;editingId=entry?.id||null;$("entryType").value=type;$("formTitle").textContent=editingId?`Edit ${s.title.toLowerCase()}`:s.title;$("formEyebrow").textContent=s.eyebrow;$("dynamicFields").innerHTML=s.fields;$("entryNotes").value=entry?.notes||"";$("formError").textContent="";if(type==="meal"){refreshFoodSuggestions();const items=Array.isArray(entry?.items)&&entry.items.length?entry.items:[{food:entry?.food||"",portion:entry?.portion||"",carbs:entry?.carbs??""}];items.forEach(addMealItemRow);$("addMealItem").onclick=()=>addMealItemRow();}$("entryTime").value=entry?.occurredAt?localInputValue(new Date(entry.occurredAt)):localInputValue(new Date());$("entryTimeLabel").classList.remove("hidden");if(type==="activity"){ $("activityType").addEventListener("change",toggleActivityFields);$("sleepStart").addEventListener("change",updateSleepDuration);$("sleepEnd").addEventListener("change",updateSleepDuration);if(entry?.activity==="Sleep"){$("activityType").value="Sleep";$("sleepStart").value=entry.sleepStart?localInputValue(new Date(entry.sleepStart)):"";$("sleepEnd").value=entry.sleepEnd?localInputValue(new Date(entry.sleepEnd)):"";}toggleActivityFields();updateSleepDuration();}if(entry)populateEntry(type,entry);$("voiceLanguage").value=localStorage.getItem("vcVoiceLanguage")||"en-IN";$("voiceLanguage").onchange=e=>localStorage.setItem("vcVoiceLanguage",e.target.value);addVoiceControls($("dynamicFields"));addVoiceControls($("entryForm"));autoSizeTextareas($("entryForm"));$("entryDialog").showModal();}
+function openEntry(type,entry=null){
+ const s=schemas[type];if(!s)return;
+ editingId=entry?.id||null;$("entryType").value=type;$("formTitle").textContent=editingId?`Edit ${s.title.toLowerCase()}`:s.title;$("formEyebrow").textContent=s.eyebrow;$("dynamicFields").innerHTML=s.fields;$("entryNotes").value=entry?.notes||"";$("formError").textContent="";
+ if(type==="meal"){refreshFoodSuggestions();if(!entry)$("mealType").value=defaultMealForNow();const items=Array.isArray(entry?.items)&&entry.items.length?entry.items:[{food:entry?.food||"",portion:entry?.portion||"",carbs:entry?.carbs??""}];items.forEach(addMealItemRow);$("addMealItem").onclick=()=>addMealItemRow();}
+ // New entries on a past day default to that day (current clock time); today's default to now.
+ let when=new Date();if(!entry&&!isSelectedToday()){when=new Date(selectedDate);const now=new Date();when.setHours(now.getHours(),now.getMinutes(),0,0);}
+ $("entryTime").value=entry?.occurredAt?localInputValue(new Date(entry.occurredAt)):localInputValue(when);$("entryTimeLabel").classList.remove("hidden");$("entryTime").required=true;
+ if(type==="activity"){$("activityType").addEventListener("change",toggleActivityFields);$("sleepStart").addEventListener("change",updateSleepDuration);$("sleepEnd").addEventListener("change",updateSleepDuration);if(entry?.activity==="Sleep"){$("activityType").value="Sleep";$("sleepStart").value=entry.sleepStart?localInputValue(new Date(entry.sleepStart)):"";$("sleepEnd").value=entry.sleepEnd?localInputValue(new Date(entry.sleepEnd)):"";}toggleActivityFields();updateSleepDuration();}
+ if(entry)populateEntry(type,entry);
+ if(type==="meal")chipPicker("mealType",v=>({label:v,...(MEAL_META[v]||{icon:"🍽️",cls:"chip-meal"})}));
+ if(type==="insulin")chipPicker("insulinType",v=>{const m=INSULIN_META[v]||INSULIN_META.Other;return {label:m.sub?`${v} · ${m.sub}`:v,icon:m.icon,cls:m.cls}});
+ $("voiceLanguage").value=localStorage.getItem("vcVoiceLanguage")||"en-IN";$("voiceLanguage").onchange=e=>localStorage.setItem("vcVoiceLanguage",e.target.value);addVoiceControls($("dynamicFields"));addVoiceControls($("entryForm"));autoSizeTextareas($("entryForm"));
+ if(!$("entryDialog").open)$("entryDialog").showModal();
+}
 function toggleActivityFields(){const sleeping=$("activityType").value==="Sleep";$("sleepFields").classList.toggle("hidden",!sleeping);$("activityFields").classList.toggle("hidden",sleeping);$("entryTimeLabel").classList.toggle("hidden",sleeping);$("entryTime").required=!sleeping;$("sleepStart").required=sleeping;$("sleepEnd").required=sleeping;}
 function updateSleepDuration(){const a=$("sleepStart").value,b=$("sleepEnd").value;if(!a||!b){$("sleepDuration").value="";return;}const mins=Math.round((new Date(b)-new Date(a))/60000);if(mins<=0){$("sleepDuration").value="End must be after start";return;}$("sleepDuration").value=`${Math.floor(mins/60)} hr ${mins%60} min`;}
 function populateEntry(type,x){const set=(id,v)=>{const el=$(id);if(el&&v!==undefined&&v!==null)el.value=v};if(type==="meal"){set("mealType",x.meal);$("mealItems").innerHTML="";(x.items?.length?x.items:[{food:x.food||"",portion:x.portion||"",carbs:x.carbs??""}]).forEach(addMealItemRow);}if(type==="glucose"){set("glucose",x.value);set("source",x.source);set("glucoseContext",x.context)}if(type==="insulin"){set("insulinType",x.insulin);set("dose",x.dose);set("site",x.site)}if(type==="activity"){set("activityType",x.activity);if(x.activity==="Sleep"){set("sleepStart",x.sleepStart?localInputValue(new Date(x.sleepStart)):"");set("sleepEnd",x.sleepEnd?localInputValue(new Date(x.sleepEnd)):"");updateSleepDuration()}else{set("duration",x.duration);set("intensity",x.intensity)}toggleActivityFields()}}
@@ -46,56 +127,209 @@ $("closeDialog").onclick=()=>{$("entryDialog").close();editingId=null};$("signIn
 function collectEntry(){const type=$("entryType").value,sleeping=type==="activity"&&$("activityType").value==="Sleep",occurred=sleeping?new Date($("sleepStart").value):new Date($("entryTime").value);const base={type,occurredAt:occurred.toISOString(),notes:$("entryNotes").value.trim(),updatedBy:currentUser.email,updatedAt:serverTimestamp()};if(type==="meal"){const items=getMealItems();if(!items.length)throw new Error("Please add at least one food item.");const carbs=items.reduce((sum,x)=>sum+(Number(x.carbs)||0),0);return {...base,meal:$("mealType").value,items,food:items.map(x=>x.food).join(", "),portion:items.map(x=>x.portion).filter(Boolean).join("; "),carbs:items.some(x=>x.carbs!==null)?carbs:null};}if(type==="glucose")return {...base,value:Number($("glucose").value),unit:"mg/dL",source:$("source").value,context:$("glucoseContext").value};if(type==="insulin")return {...base,insulin:$("insulinType").value,dose:Number($("dose").value),unit:"units",site:$("site").value.trim()};if(sleeping){const start=new Date($("sleepStart").value),end=new Date($("sleepEnd").value),duration=Math.round((end-start)/60000);return {...base,occurredAt:start.toISOString(),activity:"Sleep",sleepStart:start.toISOString(),sleepEnd:end.toISOString(),duration,intensity:null}}return {...base,activity:$("activityType").value,duration:Number($("duration").value||0),intensity:$("intensity").value}}
 $("entryForm").addEventListener("submit",async e=>{e.preventDefault();if(!currentUser){$("formError").textContent="Please sign in with an authorised family account first.";return}try{const payload=collectEntry();if(payload.type==="activity"&&payload.activity==="Sleep"&&(!payload.sleepEnd||new Date(payload.sleepEnd)<=new Date(payload.sleepStart)))throw new Error("Please choose an end time later than the sleep start time.");if(editingId){await updateDoc(doc(db,"families","vaibhav-care","entries",editingId),payload);toast("Entry updated for the family.")}else{await addDoc(collection(db,"families","vaibhav-care","entries"),{...payload,createdBy:currentUser.email,createdAt:serverTimestamp()});toast("Entry saved for the family.")}if(payload.type==="meal"){try{await saveFoodLibrary(payload.items)}catch(foodError){console.warn("Meal saved, but food library could not be updated",foodError);toast("Meal saved. Food suggestions could not sync.")}}$("entryDialog").close();editingId=null}catch(err){$("formError").textContent=err.message||"Could not save entry. Please try again.";console.error(err)}});
 async function saveFoodLibrary(items){if(!db||!currentUser)return;for(const item of items){const name=item.food.trim();if(!name)continue;await setDoc(doc(db,"families","vaibhav-care","foodLibrary",foodKey(name)),{name,updatedBy:currentUser.email,updatedAt:serverTimestamp()},{merge:true})}}
-function categoryMeta(x){
- if(x.type==="insulin") return x.insulin==="Tresiba"?{label:"Tresiba",icon:"💉",cls:"chip-tresiba"}:{label:"Fiasp",icon:"💉",cls:"chip-fiasp"};
- if(x.type==="meal"){const m=x.meal||"Meal";const meta={"Breakfast":["🍳","chip-breakfast"],"Mid-morning snack":["🍪","chip-snack"],"Lunch":["🍱","chip-lunch"],"Evening snack":["🥪","chip-snack"],"Dinner":["🍽️","chip-dinner"],"Bedtime snack":["🥛","chip-bedtime"]}[m]||["🍽️","chip-meal"];return {label:m,icon:meta[0],cls:meta[1]};}
- if(x.type==="glucose")return {label:"Glucose",icon:"◉",cls:"chip-glucose"};
- if(x.activity==="Sleep")return {label:"Sleep",icon:"🌙",cls:"chip-sleep"};
- return {label:x.activity||"Activity",icon:"🏃",cls:"chip-activity"};
-}
-function categoryChip(x){const m=categoryMeta(x);return `<span class="category-chip ${m.cls}"><span>${m.icon}</span>${escapeHtml(m.label)}</span>`}
-function entryTimeChip(x,includeDate=true){const m=categoryMeta(x);const stamp=includeDate?formatDateTime(x.occurredAt):formatClock(x.occurredAt);return `<span class="entry-time-chip ${m.cls}">${escapeHtml(stamp)}</span>`}
-function updateMealListDateControls(){
- const label=$("mealListDateLabel"),input=$("mealListDateInput");
- if(!label||!input)return;
- const today0=new Date();today0.setHours(0,0,0,0);
- const isToday=sameDay(selectedDate,today0);
- label.textContent=isToday?"Today":selectedDate.toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
- input.value=dateKey(selectedDate);
- $("mealListToday").classList.toggle("hidden",isToday);
-}
-function shiftMealListDate(days){selectedDate=new Date(selectedDate);selectedDate.setDate(selectedDate.getDate()+days);render();openMealList(false)}
-function openMealList(show=true){
- updateMealListDateControls();
- const day=new Date(selectedDate),meals=entries.filter(x=>x.type==="meal"&&sameDay(x.occurredAt,day)).sort((a,b)=>new Date(b.occurredAt)-new Date(a.occurredAt));
- $("mealList").innerHTML=meals.length?meals.map(x=>`<div class="meal-list-item"><div>${categoryChip(x)}<p>${escapeHtml(x.items?.length?x.items.map(i=>`${i.food}${i.portion?` (${i.portion})`:""}`).join(", "):x.food||"")}</p><small>${entryTimeChip(x,true)}${x.carbs!=null?` · ${x.carbs} g carbs`:""}</small></div><div class="entry-actions"><button type="button" class="edit-btn" data-edit="${x.id}">Edit</button><button type="button" class="delete-btn" data-delete="${x.id}">Delete</button></div></div>`).join(""):'<p class="empty-state">No meals logged for this date.</p>';
- $("mealList").querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{const item=meals.find(x=>x.id===b.dataset.edit);$("mealListDialog").close();openEntry("meal",item)});
- $("mealList").querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>deleteEntry(b.dataset.delete));
- if(show&&!$("mealListDialog").open)$("mealListDialog").showModal()
-}
-$("mealListPreviousDay").addEventListener("click",()=>shiftMealListDate(-1));
-$("mealListNextDay").addEventListener("click",()=>shiftMealListDate(1));
-$("mealListDateInput").addEventListener("change",e=>{if(e.target.value){const [y,m,d]=e.target.value.split("-").map(Number);selectedDate=new Date(y,m-1,d);render();openMealList(false)}});
-$("mealListToday").addEventListener("click",()=>{selectedDate=new Date();selectedDate.setHours(0,0,0,0);render();openMealList(false)});
-$("mealMetric").addEventListener("click",openMealList);$("closeMealList").onclick=()=>$("mealListDialog").close();
-function openHistory(show=true){const target=$("historyList"),all=[...entries].filter(x=>$("historyAllDates")?.checked||sameDay(x.occurredAt,new Date(($("historyDate")?.value||dateKey(selectedDate))+"T12:00:00"))).sort((a,b)=>new Date(b.occurredAt)-new Date(a.occurredAt));target.innerHTML=all.length?all.map(x=>{const title=x.type==="meal"?x.meal:x.type==="glucose"?`Glucose · ${x.value} mg/dL`:x.type==="insulin"?`${x.insulin} · ${x.dose} units`:x.activity;return `<div class="meal-list-item"><div>${categoryChip(x)}<b class="history-title">${escapeHtml(title||"Entry")}</b><p>${escapeHtml(entryDescription(x))}</p><small>${entryTimeChip(x,true)} · ${escapeHtml(x.type)}</small></div><div class="entry-actions"><button type="button" class="edit-btn" data-history-edit="${x.id}">Edit</button><button type="button" class="delete-btn" data-delete="${x.id}">Delete</button></div></div>`}).join(""):'<p class="empty-state">No saved entries yet.</p>';target.querySelectorAll("[data-history-edit]").forEach(b=>b.onclick=()=>{const item=entries.find(x=>x.id===b.dataset.historyEdit);if(item){$("historyDialog").close();openEntry(item.type,item)}});target.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>deleteEntry(b.dataset.delete));if(show&&!$("historyDialog").open)$("historyDialog").showModal()}
-$("historyBtn").addEventListener("click",()=>{if($("historyDate"))$("historyDate").value=dateKey(selectedDate);openHistory()});$("historyDate")?.addEventListener("change",()=>openHistory(false));$("historyAllDates")?.addEventListener("change",()=>openHistory(false));$("closeHistory").onclick=()=>$("historyDialog").close();
-function formatClock(v){return v?new Date(v).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}):""}function formatDateTime(v){return new Date(v).toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}function formatDuration(m=0){return `${Math.floor(m/60)} hr ${m%60} min`}
-function entryDescription(x){if(x.type==="meal")return x.items?.length?x.items.map(i=>`${i.food}${i.portion?` (${i.portion})`:""}`).join(", "):x.food||"";if(x.type==="glucose")return `${x.context||"Reading"} · ${x.source||""}`;if(x.type==="insulin")return `Dose recorded${x.site?` · ${x.site}`:""}`;return x.activity==="Sleep"?`${formatDuration(x.duration)} · ${formatClock(x.sleepStart)}–${formatClock(x.sleepEnd)}`:`${x.duration||0} min · ${x.intensity||""}`}
-function render(){updateDateControls();const todays=entries.filter(x=>sameDay(x.occurredAt,selectedDate)),today0=new Date();today0.setHours(0,0,0,0);const meals=todays.filter(x=>x.type==="meal"),lows=todays.filter(x=>x.type==="glucose"&&x.value<70),readings=entries.filter(x=>x.type==="glucose").sort((a,b)=>new Date(b.occurredAt)-new Date(a.occurredAt));$("mealCount").textContent=meals.length;$("mealMetric").querySelector("small").textContent=`${$("selectedDateLabel").textContent} · view / edit`;$("lowCount").textContent=lows.length;$("latestGlucose").textContent=readings.length?readings[0].value:"—";const timeline=$("timeline");if(!todays.length){timeline.className="timeline empty-state";timeline.textContent="No entries recorded for this date. Choose another date or add an entry."}else{timeline.className="timeline";timeline.innerHTML=todays.sort((a,b)=>new Date(b.occurredAt)-new Date(a.occurredAt)).map(x=>{const icon={meal:"🍽️",glucose:"◉",insulin:"✳",activity:"↗"}[x.type],title=x.type==="meal"?x.meal:x.type==="glucose"?`Glucose · ${x.value} mg/dL`:x.type==="insulin"?`${x.insulin} · ${x.dose} units`:x.activity;return `<div class="timeline-item"><div class="timeline-symbol">${icon}</div><div class="timeline-copy">${categoryChip(x)}<b class="timeline-entry-title">${escapeHtml(title||"")}</b><p>${escapeHtml(entryDescription(x))}${x.notes?" · "+escapeHtml(x.notes):""}</p></div><span class="timeline-time entry-time-chip ${categoryMeta(x).cls}">${formatClock(x.occurredAt)}</span><div class="entry-actions"><button type="button" class="edit-btn timeline-edit" data-edit-entry="${x.id}">Edit</button><button type="button" class="delete-btn" data-delete="${x.id}">Delete</button></div></div>`}).join("");timeline.querySelectorAll("[data-edit-entry]").forEach(b=>b.onclick=()=>{const x=entries.find(e=>e.id===b.dataset.editEntry);if(x)openEntry(x.type,x)});timeline.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>deleteEntry(b.dataset.delete))}drawChart(readings.slice(0,14).reverse())}
-function drawChart(readings){const c=$("trendChart"),ctx=c.getContext("2d"),w=c.clientWidth||300,h=170,dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);const p={l:30,r:8,t:10,b:25},min=50,max=300,ih=h-p.t-p.b,iw=w-p.l-p.r;ctx.font="9px DM Sans";ctx.fillStyle="#82918a";ctx.strokeStyle="#e7eee9";[70,180,250].forEach(v=>{const y=p.t+(max-v)/(max-min)*ih;ctx.beginPath();ctx.moveTo(p.l,y);ctx.lineTo(w-p.r,y);ctx.stroke();ctx.fillText(v,p.l-25,y+3)});if(readings.length<2){ctx.fillText("Add glucose readings to see a trend",p.l+4,h/2);return}ctx.strokeStyle="#247d6c";ctx.lineWidth=2.5;ctx.beginPath();readings.forEach((r,i)=>{const x=p.l+i*iw/(readings.length-1),y=p.t+(max-r.value)/(max-min)*ih;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();readings.forEach((r,i)=>{const x=p.l+i*iw/(readings.length-1),y=p.t+(max-r.value)/(max-min)*ih;ctx.fillStyle="#247d6c";ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.fill()})}
-function exportDoctorCSV(){const rows=[["Date/time","Category","Detail","Value","Unit","Source","Context","Food items","Portion","Carbs (g)","Duration (minutes)","Sleep start","Sleep end","Intensity","Notes"]];[...entries].sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt)).forEach(x=>{const detail=x.type==="meal"?x.meal:x.type==="glucose"?"Blood glucose":x.type==="insulin"?x.insulin:x.activity;rows.push([new Date(x.occurredAt).toLocaleString("en-IN"),x.type,detail,x.value??x.dose??"",x.type==="glucose"?"mg/dL":x.type==="insulin"?"units":"",x.source||"",x.context||"",x.items?.map(i=>i.food).join("; ")||x.food||"",x.items?.map(i=>i.portion).join("; ")||x.portion||"",x.carbs??"",x.duration??"",x.sleepStart?new Date(x.sleepStart).toLocaleString("en-IN"):"",x.sleepEnd?new Date(x.sleepEnd).toLocaleString("en-IN"):"",x.intensity||"",x.notes||""]) });const csv=rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`Vaibhav-Care-doctor-summary-${new Date().toISOString().slice(0,10)}.csv`;a.click();URL.revokeObjectURL(url);toast("Doctor summary downloaded. Review it before sharing.")}
-$("exportReportBtn")?.addEventListener("click",exportDoctorCSV);
-if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,user=>{currentUser=user;if(user){if(!allowedEmails.includes((user.email||"").toLowerCase())){signOut(auth);toast("This Google account is not on the family access list.");return}$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");$("connectionStatus").textContent="Connected · "+user.email;if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods();const q=query(collection(db,"families","vaibhav-care","entries"),orderBy("occurredAt","desc"),limit(1000));unsubscribe=onSnapshot(q,snap=>{entries=snap.docs.map(d=>({id:d.id,...d.data()}));render()},err=>{console.error(err);toast("Could not load family records.")});unsubscribeFoods=onSnapshot(collection(db,"families","vaibhav-care","foodLibrary"),snap=>{foodLibrary=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));refreshFoodSuggestions()},err=>{console.warn("Food library unavailable; starter food list remains available.",err)})}else{$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");$("connectionStatus").textContent="Not signed in";entries=[];foodLibrary=[];render();if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods()}})}else{$("connectionStatus").textContent="Preview mode · configure Firebase to save shared records";render()}
 
+/* ---------- Shared entry rows (day list + history) ---------- */
+function formatClock(v){return v?new Date(v).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}):""}
+function formatDateTime(v){return new Date(v).toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}
+function formatDuration(m=0){return `${Math.floor(m/60)} hr ${m%60} min`}
+function entryHeadline(x){if(x.type==="meal")return "";if(x.type==="glucose")return `${x.value} mg/dL`;if(x.type==="insulin")return `${x.dose} units`;return x.activity==="Sleep"?formatDuration(x.duration):`${x.duration||0} min`}
+function entryDescription(x){if(x.type==="meal")return (x.items?.length?x.items.map(i=>`${i.food}${i.portion?` (${i.portion})`:""}`).join(", "):x.food||"")+(x.carbs!=null?` · ${x.carbs} g carbs`:"");if(x.type==="glucose")return `${x.context||"Reading"} · ${x.source||""}`;if(x.type==="insulin")return x.site?`Site: ${x.site}`:"Dose recorded";return x.activity==="Sleep"?`${formatClock(x.sleepStart)}–${formatClock(x.sleepEnd)}`:`${x.intensity||""} intensity`}
+function headlineHtml(x){const h=entryHeadline(x);if(!h)return "";const lvl=x.type==="glucose"?` lvl-${glucoseLevel(x.value)}`:"";return `<b class="entry-headline${lvl}">${escapeHtml(h)}${x.type==="glucose"?` <span class="lvl-tag">${LEVEL_TEXT[glucoseLevel(x.value)]}</span>`:""}</b>`}
+function entryRowHtml(x,includeDate){return `<div class="meal-list-item"><div>${categoryChip(x)}${headlineHtml(x)}<p>${escapeHtml(entryDescription(x))}${x.notes?` · <i>${escapeHtml(x.notes)}</i>`:""}</p><small>${entryTimeChip(x,includeDate)}</small></div><div class="entry-actions"><button type="button" class="edit-btn" data-edit="${x.id}">Edit</button><button type="button" class="delete-btn" data-delete="${x.id}">Delete</button></div></div>`}
+function bindRowActions(root,dialogId){root.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{const item=entries.find(e=>e.id===b.dataset.edit);if(!item)return;if(dialogId&&$(dialogId).open)$(dialogId).close();openEntry(item.type,item)});root.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>deleteEntry(b.dataset.delete))}
+const byTimeDesc=(a,b)=>new Date(b.occurredAt)-new Date(a.occurredAt);
 
-// Daily reminder preferences. Browser notifications are delivered while this app/PWA is active.
-// Reliable reminders while fully closed require a server-scheduled push service.
-const reminderTimes=["07:00","13:00","19:00","22:00"];
-const reminderToggle=$("reminderToggle"), reminderStatus=$("reminderStatus");
-function updateReminderUI(){const enabled=localStorage.getItem("vcReminders")==="on";if(reminderToggle)reminderToggle.checked=enabled;if(reminderStatus)reminderStatus.textContent=enabled?"Reminders enabled on this device while Vaibhav Care is open.":"Reminders are off on this device."}
-if(reminderToggle){updateReminderUI();reminderToggle.addEventListener("change",async()=>{if(reminderToggle.checked){if(!("Notification"in window)){reminderToggle.checked=false;toast("This browser does not support notifications.");return;}const permission=await Notification.requestPermission();if(permission!=="granted"){reminderToggle.checked=false;toast("Please allow notifications in browser settings.");return;}localStorage.setItem("vcReminders","on");toast("Daily reminders enabled on this device.");}else{localStorage.setItem("vcReminders","off");toast("Daily reminders turned off on this device.");}updateReminderUI();});}
-function checkDailyReminders(){if(localStorage.getItem("vcReminders")!=="on"||Notification.permission!=="granted")return;const now=new Date(),hh=String(now.getHours()).padStart(2,"0"),mm=String(now.getMinutes()).padStart(2,"0"),time=hh+":"+mm;if(!reminderTimes.includes(time))return;const key="vcReminderSent-"+dateKey(now)+"-"+time;if(localStorage.getItem(key))return;localStorage.setItem(key,"1");const message="Please check Vaibhav's prescribed insulin schedule and record the dose actually given.";if(navigator.serviceWorker?.controller){navigator.serviceWorker.ready.then(reg=>reg.showNotification("Vaibhav Care · Insulin reminder",{body:message,tag:key,renotify:false,vibrate:[250,120,250]})).catch(()=>new Notification("Vaibhav Care · Insulin reminder",{body:message}));}else new Notification("Vaibhav Care · Insulin reminder",{body:message});}
+/* ---------- Day list (meals / glucose / insulin / lows for the selected date) ---------- */
+const DAY_KINDS={
+ meal:{eyebrow:"FOOD DIARY",title:"Meal entries",empty:"No meals logged for this date.",filter:x=>x.type==="meal"},
+ glucose:{eyebrow:"GLUCOSE LOG",title:"Glucose readings",empty:"No glucose readings for this date.",filter:x=>x.type==="glucose"},
+ insulin:{eyebrow:"MEDICATION LOG",title:"Insulin doses",empty:"No insulin recorded for this date.",filter:x=>x.type==="insulin"},
+ low:{eyebrow:"LOW EVENTS",title:"Readings below 70",empty:"No readings below 70 mg/dL on this date.",filter:x=>x.type==="glucose"&&x.value<70}
+};
+function openDayList(kind=dayListKind,show=true){
+ dayListKind=kind;const k=DAY_KINDS[kind];syncDateBars();
+ $("dayListEyebrow").textContent=k.eyebrow;$("dayListTitle").textContent=k.title;
+ $("dayListTabs").querySelectorAll("[data-kind]").forEach(b=>{const on=b.dataset.kind===kind;b.classList.toggle("active",on);b.setAttribute("aria-selected",String(on))});
+ const items=entries.filter(x=>k.filter(x)&&sameDay(x.occurredAt,selectedDate)).sort(byTimeDesc);
+ let summary=`${items.length} ${items.length===1?"entry":"entries"} · ${selectedDateText()}`;
+ if(kind==="meal"){const carbs=items.filter(x=>x.carbs!=null).reduce((s,x)=>s+Number(x.carbs),0);if(carbs)summary+=` · ${carbs} g carbs recorded`}
+ if(kind==="insulin"&&items.length){const t={};items.forEach(x=>{t[x.insulin]=(t[x.insulin]||0)+Number(x.dose||0)});summary+=" · "+Object.entries(t).map(([n,u])=>`${n} ${u} u`).join(", ")}
+ $("dayListSummary").textContent=summary;
+ $("dayList").innerHTML=items.length?items.map(x=>entryRowHtml(x,false)).join(""):`<p class="empty-state">${k.empty}</p>`;
+ bindRowActions($("dayList"),"dayListDialog");
+ if(show&&!$("dayListDialog").open)$("dayListDialog").showModal();
+}
+$("dayListTabs").addEventListener("click",e=>{const b=e.target.closest("[data-kind]");if(b)openDayList(b.dataset.kind,false)});
+$("mealMetric").addEventListener("click",()=>openDayList("meal"));
+$("glucoseMetric").addEventListener("click",()=>openDayList("glucose"));
+$("lowMetric").addEventListener("click",()=>openDayList("low"));
+$("closeDayList").onclick=()=>$("dayListDialog").close();
+
+/* ---------- History ---------- */
+function openHistory(show=true){
+ syncDateBars();
+ const all=$("historyAllDates").checked;
+ $("historyDateBar").classList.toggle("is-disabled",all);
+ const list=entries.filter(x=>all||sameDay(x.occurredAt,selectedDate)).sort(byTimeDesc);
+ $("historyList").innerHTML=list.length?list.map(x=>entryRowHtml(x,true)).join(""):`<p class="empty-state">${all?"No saved entries yet.":"No entries for this date."}</p>`;
+ bindRowActions($("historyList"),"historyDialog");
+ if(show&&!$("historyDialog").open)$("historyDialog").showModal();
+}
+$("historyBtn").addEventListener("click",()=>openHistory());$("historyAllDates").addEventListener("change",()=>openHistory(false));$("closeHistory").onclick=()=>$("historyDialog").close();
+
+/* ---------- Main render ---------- */
+function renderOverview(dayEntries){
+ const readings=dayEntries.filter(x=>x.type==="glucose").sort(byTimeDesc);
+ const latest=readings[0];const lvl=latest?glucoseLevel(latest.value):"none";
+ $("latestGlucose").textContent=latest?latest.value:"—";
+ $("glucoseMetric").dataset.level=lvl;
+ $("glucoseState").textContent=LEVEL_TEXT[lvl];
+ $("glucoseMeta").textContent=latest?`at ${formatClock(latest.occurredAt)} · ${readings.length} reading${readings.length===1?"":"s"}`:(isSelectedToday()?"none logged today":"none logged this day");
+
+ const meals=dayEntries.filter(x=>x.type==="meal").sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt));
+ $("mealCount").textContent=meals.length;
+ $("mealDots").innerHTML=meals.length?meals.slice(0,6).map(x=>{const m=categoryMeta(x);return `<i class="${m.cls}" title="${escapeHtml(m.label)}">${m.icon}</i>`}).join(""):'<span class="dots-empty">Nothing yet</span>';
+ $("mealMeta").textContent="tap to view / edit";
+
+ const lows=readings.filter(x=>x.value<70);
+ $("lowCount").textContent=lows.length;
+ $("lowMetric").dataset.level=lows.length?"some":"zero";
+ $("lowState").textContent=lows.length?"Review with notes":"None recorded";
+ $("lowMeta").textContent=lows.length?`lowest ${Math.min(...lows.map(x=>x.value))} mg/dL`:"below 70 mg/dL";
+}
+function render(){
+ syncDateBars();
+ const dayEntries=entries.filter(x=>sameDay(x.occurredAt,selectedDate));
+ renderOverview(dayEntries);
+ const timeline=$("timeline");
+ if(!dayEntries.length){timeline.className="timeline empty-state";timeline.textContent="No entries recorded for this date. Choose another date or add an entry."}
+ else{
+  timeline.className="timeline";
+  timeline.innerHTML=[...dayEntries].sort(byTimeDesc).map(x=>{const m=categoryMeta(x);return `<div class="timeline-item"><div class="timeline-symbol ${m.cls}">${m.icon}</div><div class="timeline-copy">${categoryChip(x)}${headlineHtml(x)}<p>${escapeHtml(entryDescription(x))}${x.notes?" · "+escapeHtml(x.notes):""}</p></div><span class="timeline-time entry-time-chip ${m.cls}">${formatClock(x.occurredAt)}</span><div class="entry-actions"><button type="button" class="edit-btn timeline-edit" data-edit="${x.id}">Edit</button><button type="button" class="delete-btn" data-delete="${x.id}">Delete</button></div></div>`}).join("");
+  bindRowActions(timeline,null);
+ }
+ const {start,end}=weekRange();
+ const week=entries.filter(x=>x.type==="glucose"&&new Date(x.occurredAt)>=start&&new Date(x.occurredAt)<=end).sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt));
+ renderWeekStats(week);drawChart(week,start,end);
+ renderReminderSlots();
+}
+function renderWeekStats(week){
+ if(!week.length){$("weekStats").innerHTML='<span class="stat-empty">No glucose readings logged in this week.</span>';return}
+ const avg=Math.round(week.reduce((s,x)=>s+x.value,0)/week.length);
+ const inRange=Math.round(week.filter(x=>glucoseLevel(x.value)==="range").length/week.length*100);
+ const lows=week.filter(x=>x.value<70).length,highs=week.filter(x=>x.value>180).length;
+ $("weekStats").innerHTML=`<div><b>${week.length}</b><span>readings</span></div><div><b>${avg}</b><span>average mg/dL</span></div><div class="st-range"><b>${inRange}%</b><span>of logged readings 70–180</span></div><div class="st-low"><b>${lows}</b><span>below 70</span></div><div class="st-high"><b>${highs}</b><span>above 180</span></div>`;
+}
+const LEVEL_COLOR={low:"#d9443a",range:"#2f9e6b",high:"#e08a16"};
+function drawChart(readings,start,end){
+ const c=$("trendChart"),ctx=c.getContext("2d"),w=c.clientWidth||300,h=190,dpr=window.devicePixelRatio||1;
+ c.width=w*dpr;c.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+ const p={l:30,r:10,t:10,b:24},min=40,max=320,ih=h-p.t-p.b,iw=w-p.l-p.r;
+ const yOf=v=>p.t+(max-Math.min(max,Math.max(min,v)))/(max-min)*ih,xOf=t=>p.l+(t-start)/(end-start)*iw;
+ ctx.fillStyle="rgba(47,158,107,.09)";ctx.fillRect(p.l,yOf(180),iw,yOf(70)-yOf(180));
+ ctx.font="9px DM Sans, sans-serif";ctx.fillStyle="#82918a";ctx.strokeStyle="#e7eee9";ctx.lineWidth=1;
+ [70,180,250].forEach(v=>{const y=yOf(v);ctx.beginPath();ctx.moveTo(p.l,y);ctx.lineTo(w-p.r,y);ctx.stroke();ctx.fillText(v,p.l-25,y+3)});
+ for(let i=0;i<7;i++){const d=new Date(start);d.setDate(d.getDate()+i);const x=xOf(d.getTime()+12*3600000);ctx.fillStyle=i===6?"#176b62":"#82918a";ctx.textAlign="center";ctx.fillText(d.toLocaleDateString("en-IN",{weekday:"short"}).slice(0,2)+" "+d.getDate(),x,h-7);if(i){const gx=xOf(startOfDay(d).getTime());ctx.strokeStyle="#f0f4f1";ctx.beginPath();ctx.moveTo(gx,p.t);ctx.lineTo(gx,p.t+ih);ctx.stroke()}}
+ ctx.textAlign="left";
+ if(!readings.length){ctx.fillStyle="#82918a";ctx.fillText("Add glucose readings to see this week's pattern",p.l+8,p.t+ih/2);return}
+ if(readings.length>1){ctx.strokeStyle="rgba(36,125,108,.55)";ctx.lineWidth=2;ctx.beginPath();readings.forEach((r,i)=>{const x=xOf(new Date(r.occurredAt)),y=yOf(r.value);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()}
+ readings.forEach(r=>{const x=xOf(new Date(r.occurredAt)),y=yOf(r.value);ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();ctx.fillStyle=LEVEL_COLOR[glucoseLevel(r.value)];ctx.beginPath();ctx.arc(x,y,3.8,0,Math.PI*2);ctx.fill()});
+}
+window.addEventListener("resize",()=>{clearTimeout(drawChart.t);drawChart.t=setTimeout(render,150)});
+
+function exportDoctorCSV(){const rows=[["Date/time","Category","Detail","Value","Unit","Source","Context","Food items","Portion","Carbs (g)","Duration (minutes)","Sleep start","Sleep end","Intensity","Notes"]];[...entries].sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt)).forEach(x=>{const detail=x.type==="meal"?x.meal:x.type==="glucose"?"Blood glucose":x.type==="insulin"?x.insulin:x.activity;rows.push([new Date(x.occurredAt).toLocaleString("en-IN"),x.type,detail,x.value??x.dose??"",x.type==="glucose"?"mg/dL":x.type==="insulin"?"units":"",x.source||"",x.context||"",x.items?.map(i=>i.food).join("; ")||x.food||"",x.items?.map(i=>i.portion).join("; ")||x.portion||"",x.carbs??"",x.duration??"",x.sleepStart?new Date(x.sleepStart).toLocaleString("en-IN"):"",x.sleepEnd?new Date(x.sleepEnd).toLocaleString("en-IN"):"",x.intensity||"",x.notes||""]) });const csv=rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");const blob=new Blob(["﻿"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`Vaibhav-Care-doctor-summary-${new Date().toISOString().slice(0,10)}.csv`;a.click();URL.revokeObjectURL(url);toast("Doctor summary downloaded. Review it before sharing.")}
+$("exportReportBtn").addEventListener("click",exportDoctorCSV);
+
+if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,user=>{currentUser=user;if(user){if(!allowedEmails.includes((user.email||"").toLowerCase())){signOut(auth);toast("This Google account is not on the family access list.");return}$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");$("connectionStatus").textContent="Connected · "+user.email;if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods();const q=query(collection(db,"families","vaibhav-care","entries"),orderBy("occurredAt","desc"),limit(1000));unsubscribe=onSnapshot(q,snap=>{entries=snap.docs.map(d=>({id:d.id,...d.data()}));refreshAll()},err=>{console.error(err);toast("Could not load family records.")});unsubscribeFoods=onSnapshot(collection(db,"families","vaibhav-care","foodLibrary"),snap=>{foodLibrary=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));refreshFoodSuggestions()},err=>{console.warn("Food library unavailable; starter food list remains available.",err)})}else{$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");$("connectionStatus").textContent="Not signed in";entries=[];foodLibrary=[];render();if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods()}})}else{$("connectionStatus").textContent="Preview mode · configure Firebase to save shared records";render()}
+
+/* ---------- Insulin reminders: 7 AM, 1 PM, 7 PM, 10 PM ----------
+   While the app is open (or recently used) it rings: notification + vibration + beeping alarm screen.
+   A web page cannot guarantee alarms once Android fully closes it, so Google Calendar back-ups are offered. */
+function slotDate(slot,base=new Date()){const [h,m]=slot.t.split(":").map(Number);const d=new Date(base);d.setHours(h,m,0,0);return d}
+function slotWindow(i,base=new Date()){const s=slotDate(REMINDER_SLOTS[i],base);const from=new Date(s.getTime()-60*60000);const to=i<REMINDER_SLOTS.length-1?new Date(slotDate(REMINDER_SLOTS[i+1],base).getTime()-60*60000):new Date(s.getTime()+4*60*60000);return {s,from,to}}
+function slotLogged(i,base=new Date()){const {from,to}=slotWindow(i,base);return entries.some(x=>x.type==="insulin"&&new Date(x.occurredAt)>=from&&new Date(x.occurredAt)<to)}
+function remindersOn(){return localStorage.getItem("vcReminders")==="on"}
+function renderReminderSlots(){
+ const now=new Date();
+ $("reminderSlots").innerHTML=REMINDER_SLOTS.map((slot,i)=>{const {s,to}=slotWindow(i,now);let st="upcoming",txt="Upcoming";if(slotLogged(i,now)){st="done";txt="✓ Logged"}else if(now>=s&&now<to){st="due";txt="Due now"}else if(now>=to){st="missed";txt="Not logged"}return `<span class="slot slot-${st}"><b>${slot.label}</b><small>${txt}</small></span>`}).join("");
+ const due=REMINDER_SLOTS.map((slot,i)=>({slot,i,...slotWindow(i,now)})).filter(x=>now>=x.s&&now<x.to&&!slotLogged(x.i,now));
+ const banner=$("reminderBanner");
+ if(due.length&&currentUser){banner.innerHTML=`<span>💉 <b>${due[0].slot.label} insulin check</b> · no dose logged yet</span><button type="button" class="banner-btn" id="bannerLog">Log dose</button>`;banner.classList.remove("hidden");$("bannerLog").onclick=()=>openEntry("insulin")}
+ else banner.classList.add("hidden");
+}
+function updateReminderUI(){
+ const on=remindersOn();$("reminderToggle").checked=on;
+ const perm="Notification"in window?Notification.permission:"unsupported";
+ $("reminderStatus").textContent=!on?"Reminders are off on this device. Turn on the alarm on Vaibhav's phone (and any parent's phone).":perm==="granted"?"Alarm is on: notification, vibration and a beeping alarm screen at each time while Vaibhav Care is open or recently used.":"Alarm is on, but notifications are blocked — only the in-app alarm screen will show. Allow notifications in browser settings.";
+}
+// Audio needs one user tap before the browser lets it play; unlock it on the first interaction.
+let audioCtx=null;
+function unlockAudio(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume()}catch(e){}}
+document.addEventListener("pointerdown",unlockAudio,{once:true});
+let alarmLoop=null,alarmStop=null,activeAlarmKey=null;
+function beepOnce(){if(!audioCtx)return;const t=audioCtx.currentTime;[0,0.25,0.5].forEach((o,k)=>{const osc=audioCtx.createOscillator(),g=audioCtx.createGain();osc.type="square";osc.frequency.value=k===2?1175:880;g.gain.setValueAtTime(0.0001,t+o);g.gain.exponentialRampToValueAtTime(0.25,t+o+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+o+0.2);osc.connect(g).connect(audioCtx.destination);osc.start(t+o);osc.stop(t+o+0.22)})}
+function stopAlarm(){clearInterval(alarmLoop);clearTimeout(alarmStop);alarmLoop=null;if(navigator.vibrate)navigator.vibrate(0);if($("alarmDialog").open)$("alarmDialog").close()}
+function ringAlarm(slot,key){
+ activeAlarmKey=key;
+ const message="Please check Vaibhav's prescribed insulin schedule and record the dose actually given.";
+ $("alarmTitle").textContent=`${slot.label} insulin check`;$("alarmText").textContent=message;
+ if("Notification"in window&&Notification.permission==="granted"){
+  const opts={body:message,tag:key,renotify:true,requireInteraction:true,vibrate:[600,250,600,250,1200],icon:"icons/icon-192.png",badge:"icons/icon-192.png"};
+  if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(reg=>reg.showNotification("💉 Vaibhav Care · Insulin reminder",opts)).catch(()=>new Notification("💉 Vaibhav Care · Insulin reminder",opts));
+  else try{new Notification("💉 Vaibhav Care · Insulin reminder",opts)}catch(e){}
+ }
+ unlockAudio();
+ const buzz=()=>{beepOnce();if(navigator.vibrate)navigator.vibrate([600,250,600,250,1200])};
+ buzz();clearInterval(alarmLoop);alarmLoop=setInterval(buzz,3500);
+ clearTimeout(alarmStop);alarmStop=setTimeout(()=>{clearInterval(alarmLoop);if(navigator.vibrate)navigator.vibrate(0)},90000); // ring for up to 90 s
+ if(!$("alarmDialog").open)$("alarmDialog").showModal();
+}
+$("alarmLog").onclick=()=>{stopAlarm();openEntry("insulin")};
+$("alarmDismiss").onclick=()=>stopAlarm();
+$("alarmSnooze").onclick=()=>{localStorage.setItem("vcSnooze",JSON.stringify({until:Date.now()+10*60000,key:activeAlarmKey}));stopAlarm();toast("Snoozed for 10 minutes.")};
+$("testAlarmBtn").onclick=async()=>{if("Notification"in window&&Notification.permission==="default")await Notification.requestPermission();ringAlarm({label:"Test"},"vc-test-"+Date.now());updateReminderUI()};
+function checkDailyReminders(){
+ renderReminderSlots();
+ if(!remindersOn())return;
+ const now=new Date();
+ const snooze=JSON.parse(localStorage.getItem("vcSnooze")||"null");
+ if(snooze&&now.getTime()>=snooze.until){localStorage.removeItem("vcSnooze");const slot=REMINDER_SLOTS.find(s=>snooze.key&&snooze.key.endsWith(s.t))||{label:"Snoozed"};const i=REMINDER_SLOTS.indexOf(slot);if(i<0||!slotLogged(i,now))ringAlarm(slot,snooze.key||"vc-snooze");return}
+ REMINDER_SLOTS.forEach((slot,i)=>{
+  const s=slotDate(slot,now);if(now<s||now-s>LATE_WINDOW_MIN*60000)return;
+  const key=`vcReminderSent-${dateKey(now)}-${slot.t}`;if(localStorage.getItem(key))return;
+  localStorage.setItem(key,"1");
+  if(slotLogged(i,now))return; // dose already recorded around this time
+  ringAlarm(slot,key);
+ });
+}
+$("reminderToggle").addEventListener("change",async()=>{
+ unlockAudio();
+ if($("reminderToggle").checked){
+  if("Notification"in window&&Notification.permission!=="granted"){const p=await Notification.requestPermission();if(p!=="granted")toast("Notifications blocked — the in-app alarm will still ring while the app is open.")}
+  localStorage.setItem("vcReminders","on");toast("Daily insulin alarm enabled on this device.");
+ }else{localStorage.setItem("vcReminders","off");toast("Daily insulin alarm turned off on this device.")}
+ updateReminderUI();
+});
+function calendarLink(slot){
+ const now=new Date();const d=slotDate(slot,now);if(d<now)d.setDate(d.getDate()+1);
+ const end=new Date(d.getTime()+10*60000),f=x=>`${x.getFullYear()}${pad(x.getMonth()+1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
+ const params=new URLSearchParams({action:"TEMPLATE",text:`💉 Insulin check · ${slot.label}`,details:`Check Vaibhav's prescribed insulin schedule and record the dose actually given in Vaibhav Care: ${location.origin}${location.pathname}?log=insulin`,dates:`${f(d)}/${f(end)}`,ctz:Intl.DateTimeFormat().resolvedOptions().timeZone||"Asia/Kolkata",recur:"RRULE:FREQ=DAILY"});
+ return "https://calendar.google.com/calendar/render?"+params.toString();
+}
+$("calendarLinks").innerHTML=REMINDER_SLOTS.map(s=>`<a class="cal-link" href="${calendarLink(s)}" target="_blank" rel="noopener">＋ ${s.label} daily</a>`).join("");
+updateReminderUI();checkDailyReminders();
 setInterval(checkDailyReminders,15000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){checkDailyReminders();render()}});
+
+/* ---------- Install as an app (Android "Add to Home screen") ---------- */
+let installPrompt=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;$("installBtn").classList.remove("hidden")});
+$("installBtn").onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();const r=await installPrompt.userChoice;installPrompt=null;$("installBtn").classList.add("hidden");if(r.outcome==="accepted")toast("Installed — open Vaibhav Care from the home screen.")};
+window.addEventListener("appinstalled",()=>$("installBtn").classList.add("hidden"));
+
+// Deep links from home-screen shortcuts / notifications: ?log=insulin|meal|glucose
+const deepLink=new URLSearchParams(location.search).get("log");
+if(deepLink&&schemas[deepLink]){history.replaceState(null,"",location.pathname);setTimeout(()=>openEntry(deepLink),400)}
+navigator.serviceWorker?.addEventListener("message",e=>{if(e.data?.type==="open-entry"&&schemas[e.data.entry]){stopAlarm();openEntry(e.data.entry)}});
 
 if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(()=>{}));

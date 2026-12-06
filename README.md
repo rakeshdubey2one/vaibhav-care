@@ -12,6 +12,15 @@ A mobile-friendly family PWA for recording food, glucose readings, insulin actua
 - Doctor-summary CSV export containing recorded dates/times, glucose values/source/context, meals/portions/carbs, insulin entries, activity and sleep start/end/duration.
 - Consistent colour-coded meal chips (breakfast, snacks, lunch, dinner, bedtime snack) and separate Fiasp/Tresiba chips in timeline, meal diary and history.\n- Date-filtered History with an All dates option; the meal count follows the selected timeline date.\n- Optional on-device reminder prompts at 7:00 AM, 1:00 PM, 7:00 PM and 10:00 PM, with notification permission and vibration where supported. These prompts run only while the app/PWA is open; reliable delivery while fully closed requires a server-scheduled push notification service.\n- Versioned service-worker cache. App HTML/JS/CSS use network-first loading so new deployments are picked up more reliably; cached shell is used as an offline fallback.
 
+## Update v7: colours, overview, date navigation everywhere, insulin alarm, installable app
+
+- **Colour + icon per category**: Breakfast 🍳 amber, Mid-morning snack 🍪 peach, Lunch 🍛 blue, Evening snack 🥨 pink, Dinner 🍽️ indigo, Bedtime snack 🥛 lilac. Insulin uses bold solid chips: Fiasp ⚡ orange ("rapid"), Tresiba ⏳ green ("basal"). The entry form uses tappable chips instead of dropdowns, and the meal type defaults from the time of day.
+- **Overview cards**: gradient cards with icons. The glucose card turns green, amber or red (in range / above 180 / below 70). The meals card shows an icon for each meal logged. The lows card turns red when there is a reading below 70. Every card opens the day list.
+- **Date navigation everywhere**: Overview, Daily timeline, the day list (Meals / Glucose / Insulin / Lows tabs), History and the weekly chart (‹ › moves a week) share one selected date. Future dates are blocked.
+- **Weekly chart**: covers the 7 days ending on the selected date, with a shaded 70–180 band, colour-coded points and a summary (readings, average, % 70–180, below 70, above 180).
+- **Insulin alarm** at 7:00 AM, 1:00 PM, 7:00 PM and 10:00 PM: a notification, vibration, and a beeping full-screen alarm with Log dose / Snooze 10 min / Dismiss. It also rings if the app is opened up to 30 minutes late. It skips a time when a dose is already logged near it. Today's slots show Logged / Due now / Not logged, and a banner appears when a dose is due. Google Calendar daily-repeat links are a back-up for when the app is closed.
+- **Installable app**: icons were added to the manifest, so Chrome on Android shows **Install app**. Long-press the home-screen icon for shortcuts: Log insulin, Log meal, Log glucose.
+
 ## Deploy from the application folder
 
 1. Back up your current folder and keep the existing Firebase project `vaibhav-care`.
