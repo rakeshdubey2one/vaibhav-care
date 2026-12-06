@@ -5,7 +5,8 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email in [
         "rakeshdubey2one@gmail.com",
         "reenadubey211@gmail.com",
-        "vaibhavpdubey@gmail.com"
+        "vaibhavpdubey@gmail.com",
+        "upadhyayshikha2005@gmail.com"
       ];
     }
     match /families/vaibhav-care/entries/{entryId} {

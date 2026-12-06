@@ -4,7 +4,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChang
 import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, setDoc, query, orderBy, limit, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig={apiKey:"AIzaSyDpDY7Io9AHp1CHxVm3s6JE5acc9UkcIxU",authDomain:"vaibhav-care.firebaseapp.com",projectId:"vaibhav-care",storageBucket:"vaibhav-care.firebasestorage.app",messagingSenderId:"393110682354",appId:"1:393110682354:web:e4d2e2c7769941d051ae6b"};
-const allowedEmails=["rakeshdubey2one@gmail.com","reenadubey211@gmail.com","vaibhavpdubey@gmail.com"];
+const allowedEmails=["rakeshdubey2one@gmail.com","reenadubey211@gmail.com","vaibhavpdubey@gmail.com","upadhyayshikha2005@gmail.com"];
 const configured=!Object.values(firebaseConfig).some(v=>v.startsWith("REPLACE_"));
 let auth,db,currentUser=null,unsubscribe=null,unsubscribeFoods=null,entries=[],foodLibrary=[],editingId=null;
 let selectedDate=startOfDay(new Date());
