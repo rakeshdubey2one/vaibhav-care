@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function approvedFamilyMember() {
+      return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email in [
+        "rakeshdubey2one@gmail.com",
+        "reenadubey211@gmail.com",
+        "vaibhavpdubey@gmail.com"
+      ];
+    }
+    match /families/vaibhav-care/entries/{entryId} {
+      allow read: if approvedFamilyMember();
+      allow create: if approvedFamilyMember() && request.resource.data.createdBy == request.auth.token.email;
+      allow update, delete: if approvedFamilyMember();
+    }
+    match /families/vaibhav-care/foodLibrary/{foodId} {
+      allow read: if approvedFamilyMember();
+      allow create, update: if approvedFamilyMember() && request.resource.data.updatedBy == request.auth.token.email;
+      allow delete: if approvedFamilyMember();
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

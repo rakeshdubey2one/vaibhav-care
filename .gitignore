@@ -1,0 +1,7 @@
+# Firebase CLI cache and local tooling
+.firebase/
+node_modules/
+*.log
+# Never commit API keys or voice-service credentials
+azure-speech.txt
+.env

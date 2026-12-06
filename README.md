@@ -1,0 +1,57 @@
+# Vaibhav Care — family diabetes & nutrition diary
+
+A mobile-friendly family PWA for recording food, glucose readings, insulin actually administered, activity and sleep. The goal is a reliable shared diary and consultation summary—not a dosing calculator or emergency monitoring service.
+
+## What's included in this update
+
+- Shared family food library: foods entered in meals are saved to Firestore and become suggestions for all approved family accounts.
+- Multiple foods per meal, with portion and optional carbohydrate fields.
+- Microphone dictation beside open text fields, including food, portion, site and notes. Language options: English (India), Hindi and Telugu. Speech recognition depends on browser/device support; typing remains available. Review recognised text before saving.
+- Sleep start and end times with automatically calculated duration; activity duration and intensity remain separate.
+- Edit actions on today's timeline and a History view for editing previously saved meal, glucose, insulin, activity and sleep entries.
+- Doctor-summary CSV export containing recorded dates/times, glucose values/source/context, meals/portions/carbs, insulin entries, activity and sleep start/end/duration.
+- Consistent colour-coded meal chips (breakfast, snacks, lunch, dinner, bedtime snack) and separate Fiasp/Tresiba chips in timeline, meal diary and history.\n- Date-filtered History with an All dates option; the meal count follows the selected timeline date.\n- Optional on-device reminder prompts at 7:00 AM, 1:00 PM, 7:00 PM and 10:00 PM, with notification permission and vibration where supported. These prompts run only while the app/PWA is open; reliable delivery while fully closed requires a server-scheduled push notification service.\n- Versioned service-worker cache. App HTML/JS/CSS use network-first loading so new deployments are picked up more reliably; cached shell is used as an offline fallback.
+
+## Deploy from the application folder
+
+1. Back up your current folder and keep the existing Firebase project `vaibhav-care`.
+2. Replace the application files with these files. Do not create a new Firebase project.
+3. Confirm the three approved Google email addresses in both `app.js` (`allowedEmails`) and `firestore.rules` are correct. Do not add anyone who should not access family health records.
+4. In PowerShell, from this folder, run:
+
+   ```powershell
+   firebase use vaibhav-care
+   firebase deploy --only hosting,firestore:rules
+   ```
+
+5. Once deployment completes, open `https://vaibhav-care.web.app`. On each family device, refresh the app. If an old version remains, close the app/tab, clear the site's cached data once, and reopen it.
+
+## Firestore data and security
+
+Existing entries remain under `families/vaibhav-care/entries`. The shared food list is stored separately under `families/vaibhav-care/foodLibrary`. The updated rules allow only the three verified family accounts to read/write these paths. Review the emails before publishing the rules. Never make the database public.
+
+The application does not delete existing entries. Family members can edit saved entries. Firestore rules permit authorised family members to update or delete records at the database level, and the UI provides a Delete action with a confirmation prompt.
+
+## Glucose / Libre 2 note
+
+Glucose values are entered from the Libre 2 display/app or a finger-prick meter. This build does **not** connect to LibreView, continuously import sensor readings, or interpret sensor trends automatically. The chart and CSV include only values actually logged in Vaibhav Care. If a supported official export/import workflow is added later, validate the source format and timestamps before importing.
+
+## Clinical and privacy boundaries
+
+- Record the insulin dose actually administered; do not use the app to calculate, recommend or change insulin doses.
+- The treating diabetologist should interpret trends and make treatment decisions.
+- This is not an emergency alert service. Follow Vaibhav's prescribed hypo/emergency plan.
+- Use only trusted devices/accounts. Microphone access is requested by the browser when voice input is used; voice recognition may be processed by the browser's speech service. Do not dictate sensitive information unnecessarily.
+- Keep the Firebase project under family control. Do not share service-account private keys or passwords.
+
+
+## Update: date navigation, delete and mobile editing
+- Daily Timeline supports previous/next day navigation and a date picker.
+- Meal count and meal drill-down follow the selected date.
+- Timeline, meal list and History support Edit and confirmed Delete.
+- Textareas auto-grow as text is entered and dialog scrolling is tuned for mobile.
+- Service worker cache version is bumped to v5 so clients request the current shell assets.
+
+## Libre data integration note
+This starter does not connect directly to Abbott/LibreLink/LibreView. Abbott's India LibreView page documents automatic upload to LibreView and sharing with a clinic using a Practice ID or email invitation. It does not publish a self-service developer API for third-party family apps. Do not automate login to LibreView or store Abbott credentials. A safe next step is a user-initiated CSV import after inspecting an export from Vaibhav's account and validating its exact column format; retain source timestamps and clearly mark imported readings.
+\n\n## Reminder limitation\nThe reminder toggle is per device/browser. It requests notification permission and checks the four daily times while Vaibhav Care is open. Android may suspend a background tab or app, so this is not a guaranteed alarm and will not reliably fire after the app is force-closed. For dependable closed-app reminders, configure Firebase Cloud Messaging plus a trusted scheduled backend (for example Cloud Functions/Cloud Scheduler) and test delivery on each Android device. The reminders are prompts to check the prescribed plan, not insulin dose instructions.\n

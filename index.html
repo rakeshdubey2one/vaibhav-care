@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#102b2a">
+  <meta name="description" content="Private family diabetes and nutrition tracker">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <title>Vaibhav Care</title>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-mark">VC</div>
+      <div class="brand-copy"><strong>Vaibhav Care</strong><span>Family health companion</span></div>
+      <button id="signInBtn" class="top-action">Sign in</button>
+      <button id="signOutBtn" class="top-action hidden">Sign out</button>
+    </header>
+
+    <main>
+      <section class="welcome">
+        <div>
+          <p class="eyebrow">FAMILY HEALTH SPACE</p>
+          <h1>Small steps.<br><em>Clearer patterns.</em></h1>
+          <p class="muted">A shared place to record meals, glucose, insulin and everyday routines.</p>
+        </div>
+        <div class="welcome-art" aria-hidden="true"><span>♥</span><i></i><b></b></div>
+      </section>
+
+      <section class="status-strip">
+        <div><span class="pulse-dot"></span><span id="connectionStatus">Demo preview · sign in to connect</span></div>
+        <span class="date-label" id="todayLabel"></span>
+      </section>
+
+      <section class="metric-grid">
+        <article class="metric-card">
+          <span class="metric-label">Latest glucose</span>
+          <strong id="latestGlucose">—</strong>
+          <small>mg/dL · latest entry</small>
+        </article>
+        <button class="metric-card metric-button" id="mealMetric" type="button" aria-label="View and edit today's meal entries">
+          <span class="metric-label">Meals logged · tap to view</span>
+          <strong id="mealCount">0</strong>
+          <small>today · view / edit</small>
+        </button>
+        <article class="metric-card">
+          <span class="metric-label">Low events</span>
+          <strong id="lowCount">0</strong>
+          <small>below 70 mg/dL · today</small>
+        </article>
+      </section>
+
+      <section class="section-head">
+        <div><p class="eyebrow">QUICK CAPTURE</p><h2>What would you like to log?</h2></div>
+      </section>
+      <section class="quick-grid">
+        <button class="quick-card meal" data-open="meal"><span class="quick-icon">🍽️</span><b>Food & meals</b><small>What and how much?</small><span class="plus">＋</span></button>
+        <button class="quick-card glucose" data-open="glucose"><span class="quick-icon">◉</span><b>Glucose</b><small>Reading and context</small><span class="plus">＋</span></button>
+        <button class="quick-card insulin" data-open="insulin"><span class="quick-icon">✳</span><b>Insulin</b><small>Record prescribed dose</small><span class="plus">＋</span></button>
+        <button class="quick-card activity" data-open="activity"><span class="quick-icon">↗</span><b>Activity & sleep</b><small>Movement and rest</small><span class="plus">＋</span></button>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading timeline-heading"><div><p class="eyebrow" id="timelineEyebrow">TODAY</p><h2>Daily timeline</h2></div><div class="date-controls"><button type="button" id="previousDay" class="date-arrow" aria-label="Previous day">‹</button><label class="date-chip" for="selectedDateInput"><span id="selectedDateLabel">Today</span><input id="selectedDateInput" type="date" aria-label="Choose timeline date"></label><button type="button" id="nextDay" class="date-arrow" aria-label="Next day">›</button><button type="button" id="todayShortcut" class="today-shortcut hidden">Today</button></div></div>
+        <div id="timeline" class="timeline empty-state">Sign in and add the first entry to start Vaibhav's timeline.</div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading"><div><p class="eyebrow">WEEKLY OVERVIEW</p><h2>Patterns, not isolated numbers</h2></div><button type="button" class="edit-btn" id="exportReportBtn">Download doctor summary</button></div>
+        <div class="chart-wrap"><canvas id="trendChart" height="170" aria-label="Recent glucose readings chart"></canvas></div>
+        <p class="chart-note">This chart displays manually logged readings only. Libre 2 continuous data is not automatically imported. The CSV summary includes recorded meals, glucose, insulin, activity and sleep for clinician review.</p>
+      </section>
+
+      <section class="panel reminder-panel">
+        <div class="panel-heading"><div><p class="eyebrow">DAILY ROUTINE</p><h2>Insulin reminders</h2></div><label class="reminder-switch"><input type="checkbox" id="reminderToggle"><span>Enable on this device</span></label></div>
+        <div class="reminder-times"><span>7:00 AM</span><span>1:00 PM</span><span>7:00 PM</span><span>10:00 PM</span></div>
+        <p class="field-hint" id="reminderStatus">Reminders are off on this device.</p>
+        <p class="fine-print">Notifications and vibration work while Vaibhav Care is open. Reliable alarms when the app/browser is fully closed need a push-notification server setup. These are prompts to check the prescribed schedule, not dosing instructions.</p>
+      </section>
+
+      <section class="panel insight-panel">
+        <div class="insight-icon">✦</div>
+        <div><h3>Family check-in</h3><p>Use the notes to capture context such as exam stress, illness, unusual meals or exercise. Review patterns with Vaibhav's diabetologist.</p></div>
+      </section>
+      <p class="privacy-note">Private family tracker · Not an emergency alert service · Not a dosing calculator. Review records with the diabetologist.</p>
+    </main>
+
+    <nav class="bottom-nav">
+      <a class="active" href="#top"><span>⌂</span>Home</a>
+      <button data-open="meal"><span>＋</span>Add entry</button>
+      <button type="button" id="historyBtn"><span>▤</span>History</button>
+    </nav>
+  </div>
+
+  <dialog id="entryDialog">
+    <form id="entryForm" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow" id="formEyebrow">QUICK ENTRY</p><h2 id="formTitle">Add an entry</h2></div><button type="button" class="close-btn" id="closeDialog">×</button></div>
+      <input type="hidden" id="entryType">
+      <label id="entryTimeLabel">Date and time<input id="entryTime" type="datetime-local" required></label>
+      <div id="dynamicFields"></div>
+      <div class="voice-tools"><label>Voice input language<select id="voiceLanguage"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi</option><option value="te-IN">Telugu</option></select></label><p class="field-hint">Microphone buttons are available beside text fields where supported. Please review recognised text before saving.</p></div>
+      <label>Notes (optional)<textarea id="entryNotes" rows="2" placeholder="Anything worth remembering?"></textarea></label>
+      <p class="form-error" id="formError"></p>
+      <button class="primary-btn" type="submit">Save entry</button>
+      <p class="fine-print">Record only what happened. Follow the clinician's treatment plan for decisions.</p>
+    </form>
+  </dialog>
+
+  <dialog id="mealListDialog">
+    <div class="list-dialog-content">
+      <div class="dialog-head"><div><p class="eyebrow">SELECTED DAY FOOD DIARY</p><h2>Meal entries</h2></div><button type="button" class="close-btn" id="closeMealList">×</button></div>
+      <div class="meal-list-datebar" aria-label="Choose meal diary date">
+        <button type="button" id="mealListPreviousDay" class="date-arrow" aria-label="Previous day">‹</button>
+        <label class="date-chip" for="mealListDateInput"><span id="mealListDateLabel">Today</span><input id="mealListDateInput" type="date" aria-label="Choose meal diary date"></label>
+        <button type="button" id="mealListNextDay" class="date-arrow" aria-label="Next day">›</button>
+        <button type="button" id="mealListToday" class="today-shortcut hidden">Today</button>
+      </div>
+      <p class="field-hint">Browse meals by date here, or edit/delete an individual entry.</p>
+      <div id="mealList" class="meal-list"></div>
+    </div>
+  </dialog>
+
+  <dialog id="historyDialog">
+    <div class="list-dialog-content">
+      <div class="dialog-head"><div><p class="eyebrow">FAMILY RECORDS</p><h2>All entries</h2></div><button type="button" class="close-btn" id="closeHistory">×</button></div>
+      <p class="field-hint">Choose a date to review that day's records, or select All dates. Edit or delete accidental duplicates.</p>
+      <div class="history-filter"><label>Date<input type="date" id="historyDate"></label><label class="check-label"><input type="checkbox" id="historyAllDates"> All dates</label></div>
+      <div id="historyList" class="meal-list"></div>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
