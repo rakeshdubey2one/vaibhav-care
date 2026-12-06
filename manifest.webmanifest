@@ -1,9 +1,22 @@
 {
+  "id": "/",
   "name": "Vaibhav Care",
   "short_name": "Vaibhav Care",
-  "start_url": ".",
+  "description": "Private family diabetes and nutrition tracker",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#f5f8f5",
   "theme_color": "#102b2a",
-  "icons": []
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Log insulin", "url": "./?log=insulin", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Log meal", "url": "./?log=meal", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Log glucose", "url": "./?log=glucose", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
 }
