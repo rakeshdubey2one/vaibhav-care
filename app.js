@@ -270,9 +270,13 @@ let alarmLoop=null,alarmStop=null,activeAlarmKey=null,activeAlarmMsg=null;
 // Soft three-note chime (gentle sine tones instead of a harsh beep).
 function chimeOnce(){if(!audioCtx)return;const t=audioCtx.currentTime;[[0,784],[0.32,988],[0.64,1175]].forEach(([o,f])=>{const osc=audioCtx.createOscillator(),g=audioCtx.createGain();osc.type="sine";osc.frequency.value=f;g.gain.setValueAtTime(0.0001,t+o);g.gain.exponentialRampToValueAtTime(0.18,t+o+0.04);g.gain.exponentialRampToValueAtTime(0.0001,t+o+1.1);osc.connect(g).connect(audioCtx.destination);osc.start(t+o);osc.stop(t+o+1.15)})}
 
-/* ---------- Spoken, friendly reminder (soft female voice where the phone offers one) ---------- */
+/* ---------- Spoken, caring reminder ----------
+   Default voice: "Swara" (Azure hi-IN-SwaraNeural, cheerful style), pre-recorded into audio/<id>.mp3 so every phone
+   hears the same soothing voice, even offline. If a clip can't play, the phone's own voice reads the same words. */
 const canSpeak="speechSynthesis"in window;
+const SWARA="__swara__";
 function voiceOn(){return localStorage.getItem("vcSpeak")!=="off"}
+function usingSwara(){const s=localStorage.getItem("vcVoiceName");return !s||s===SWARA}
 const FEMALE_HINT=/female|woman|heera|neerja|swara|kalpana|veena|zira|aria|jenny|samantha|karen|moira|tessa|sonia|libby|natasha|ananya|lekha/i;
 function englishVoices(){return canSpeak?speechSynthesis.getVoices().filter(v=>/^(en|hi)/i.test(v.lang)):[]}
 function pickVoice(){
@@ -280,50 +284,71 @@ function pickVoice(){
  const saved=localStorage.getItem("vcVoiceName");const s=vs.find(v=>v.name===saved);if(s)return s;
  return vs.find(v=>/en-IN/i.test(v.lang)&&FEMALE_HINT.test(v.name))||vs.find(v=>/^en/i.test(v.lang)&&FEMALE_HINT.test(v.name))||vs.find(v=>/en-IN/i.test(v.lang))||vs.find(v=>/en-GB/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||vs[0];
 }
-function speak(text,onEnd){
- if(!canSpeak||!voiceOn()){onEnd&&onEnd();return}
+let currentClip=null;
+function stopVoice(){if(currentClip){try{currentClip.pause()}catch(e){}currentClip=null}if(canSpeak)speechSynthesis.cancel()}
+function speakTTS(text,onEnd){
+ if(!canSpeak){onEnd&&onEnd();return}
  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang="en-IN";u.rate=0.86;u.pitch=1.15;u.volume=1;if(onEnd){u.onend=onEnd;u.onerror=onEnd}speechSynthesis.speak(u)}catch(e){onEnd&&onEnd()}
+}
+// line = {id,text} (plays the Swara recording) or a plain string (phone voice).
+function speak(line,onEnd){
+ if(!voiceOn()){onEnd&&onEnd();return}
+ const text=typeof line==="string"?line:line.text,id=typeof line==="string"?null:line.id;
+ stopVoice();
+ if(id&&usingSwara()){
+  const a=new Audio(`audio/${id}.mp3`);currentClip=a;let settled=false;
+  const fallback=()=>{if(settled)return;settled=true;if(currentClip===a)currentClip=null;speakTTS(text,onEnd)};
+  a.onended=()=>{if(settled)return;settled=true;if(currentClip===a)currentClip=null;onEnd&&onEnd()};
+  a.onerror=fallback;
+  const p=a.play();if(p&&p.catch)p.catch(fallback);
+  return;
+ }
+ speakTTS(text,onEnd);
 }
 // Warm, caring words that change with the time of day. A few variations each, so it never sounds like a recording.
 const ALARM_LINES={
  morning:{title:"Good morning, Vaibhav ☀️",lines:[
-  "Good morning, Vaibhav. I hope you slept well, dear. It's time for your insulin. Take a moment, check your dose, and tap done once you've taken it.",
-  "Rise and shine, Vaibhav. A fresh new day is waiting for you. Before you begin, it's time for your insulin. Take it calmly, and let me know when you're done.",
-  "Good morning, dear. Just a gentle reminder, it's time for your insulin. Take care of yourself first, and then go and have a wonderful day."]},
+  {id:"morning-1",text:"Good morning, Vaibhav. I hope you slept well, dear. It's time for your insulin. Take a moment, check your dose, and tap done once you've taken it."},
+  {id:"morning-2",text:"Rise and shine, Vaibhav. A fresh new day is waiting for you. Before you begin, it's time for your insulin. Take it calmly, and let me know when you're done."},
+  {id:"morning-3",text:"Good morning, dear. Just a gentle reminder, it's time for your insulin. Take care of yourself first, and then go and have a wonderful day."}]},
  afternoon:{title:"Hey Vaibhav 🌤️",lines:[
-  "Hey Vaibhav, I hope your day is going well. It's time for your afternoon insulin, dear. Take a little pause, check your dose, and tap done once you've taken it.",
-  "Vaibhav, dear, it's that time again, your afternoon insulin. I know you're busy, but this matters. Take it calmly, and let me know when you're done.",
-  "Hi Vaibhav. Just a soft reminder in the middle of your day. It's time for your insulin. You're doing so well, keep it up."]},
+  {id:"afternoon-1",text:"Hey Vaibhav, I hope your day is going well. It's time for your afternoon insulin, dear. Take a little pause, check your dose, and tap done once you've taken it."},
+  {id:"afternoon-2",text:"Vaibhav, dear, it's that time again, your afternoon insulin. I know you're busy, but this matters. Take it calmly, and let me know when you're done."},
+  {id:"afternoon-3",text:"Hi Vaibhav. Just a soft reminder in the middle of your day. It's time for your insulin. You're doing so well, keep it up."}]},
  evening:{title:"Hey Vaibhav 🌆",lines:[
-  "Hey Vaibhav, I hope you had a good day, dear. It's time for your evening insulin. Check your dose, and tap done once you've taken it.",
-  "Good evening, Vaibhav. Time to slow down a little. It's time for your evening insulin. Take care of yourself, and let me know when you're done.",
-  "Vaibhav, dear, it's evening insulin time. Thank you for looking after yourself every single day. It truly means a lot."]},
+  {id:"evening-1",text:"Hey Vaibhav, I hope you had a good day, dear. It's time for your evening insulin. Check your dose, and tap done once you've taken it."},
+  {id:"evening-2",text:"Good evening, Vaibhav. Time to slow down a little. It's time for your evening insulin. Take care of yourself, and let me know when you're done."},
+  {id:"evening-3",text:"Vaibhav, dear, it's evening insulin time. Thank you for looking after yourself every single day. It truly means a lot."}]},
  night:{title:"Hey Vaibhav 🌙",lines:[
-  "Hey Vaibhav, it's almost time to rest, dear. Before you sleep, it's time for your night-time insulin. Check your dose, and tap done once you've taken it.",
-  "Vaibhav, the day is nearly done, and you did well today. One last thing, it's time for your night-time insulin. Then rest well, dear.",
-  "Good night soon, Vaibhav. Just a gentle reminder, it's time for your insulin before bed. Take it calmly, and sleep peacefully."]}
+  {id:"night-1",text:"Hey Vaibhav, it's almost time to rest, dear. Before you sleep, it's time for your night-time insulin. Check your dose, and tap done once you've taken it."},
+  {id:"night-2",text:"Vaibhav, the day is nearly done, and you did well today. One last thing, it's time for your night-time insulin. Then rest well, dear."},
+  {id:"night-3",text:"Good night soon, Vaibhav. Just a gentle reminder, it's time for your insulin before bed. Take it calmly, and sleep peacefully."}]}
 };
 function alarmMessage(slot){
  const h=slot?.t?Number(slot.t.slice(0,2)):new Date().getHours();
  const part=h<11?"morning":h<16?"afternoon":h<21?"evening":"night";
- const set=ALARM_LINES[part];
- return {title:set.title,text:set.lines[Math.floor(Math.random()*set.lines.length)]};
+ const set=ALARM_LINES[part];const line=set.lines[Math.floor(Math.random()*set.lines.length)];
+ return {title:set.title,text:line.text,line};
 }
 const REPLIES={
- done:["That's wonderful, Vaibhav. I'm proud of you. Let's note it down.","Well done, dear. Thank you for taking care of yourself. Let's write it down.","Perfect, Vaibhav. You're doing great. Let's log it now."],
- snooze:["That's okay, dear. I'll check on you again in ten minutes.","No problem, Vaibhav. I'll gently remind you again in ten minutes."],
- dismiss:["Alright, Vaibhav. Please take care of yourself, dear.","Okay, dear. Look after yourself."]
+ done:[{id:"done-1",text:"That's wonderful, Vaibhav. I'm proud of you. Let's note it down."},{id:"done-2",text:"Well done, dear. Thank you for taking care of yourself. Let's write it down."},{id:"done-3",text:"Perfect, Vaibhav. You're doing great. Let's log it now."}],
+ snooze:[{id:"snooze-1",text:"That's okay, dear. I'll check on you again in ten minutes."},{id:"snooze-2",text:"No problem, Vaibhav. I'll gently remind you again in ten minutes."}],
+ dismiss:[{id:"dismiss-1",text:"Alright, Vaibhav. Please take care of yourself, dear."},{id:"dismiss-2",text:"Okay, dear. Look after yourself."}]
 };
 const pickLine=a=>a[Math.floor(Math.random()*a.length)];
+const ALL_VOICE_LINES=[...Object.values(ALARM_LINES).flatMap(s=>s.lines),...Object.values(REPLIES).flat()];
 function fillVoicePicker(){
  const sel=$("voicePicker");if(!sel)return;
- if(!canSpeak){$("voiceSettings").classList.add("hidden");return}
- const vs=englishVoices(),cur=pickVoice();
- sel.innerHTML=vs.length?vs.map(v=>`<option value="${escapeHtml(v.name)}"${cur&&v.name===cur.name?" selected":""}>${escapeHtml(v.name)} (${escapeHtml(v.lang)})${FEMALE_HINT.test(v.name)?" ♀":""}</option>`).join(""):'<option value="">Phone default voice</option>';
+ const vs=englishVoices(),saved=localStorage.getItem("vcVoiceName");
+ const swaraOpt=`<option value="${SWARA}"${usingSwara()?" selected":""}>Swara · soothing Indian voice ♀ (recommended)</option>`;
+ sel.innerHTML=swaraOpt+vs.map(v=>`<option value="${escapeHtml(v.name)}"${!usingSwara()&&v.name===saved?" selected":""}>Phone: ${escapeHtml(v.name)} (${escapeHtml(v.lang)})${FEMALE_HINT.test(v.name)?" ♀":""}</option>`).join("");
 }
+fillVoicePicker();
 if(canSpeak){speechSynthesis.addEventListener?.("voiceschanged",fillVoicePicker);setTimeout(fillVoicePicker,600)}
+// Warm the offline cache with the Swara clips shortly after the app opens.
+window.addEventListener("load",()=>setTimeout(()=>ALL_VOICE_LINES.forEach(l=>fetch(`audio/${l.id}.mp3`).catch(()=>{})),4000));
 
-function stopAlarm(){clearTimeout(alarmLoop);clearTimeout(alarmStop);alarmLoop=null;if(navigator.vibrate)navigator.vibrate(0);if(canSpeak)speechSynthesis.cancel();if($("alarmDialog").open)$("alarmDialog").close()}
+function stopAlarm(){clearTimeout(alarmLoop);clearTimeout(alarmStop);alarmLoop=null;if(navigator.vibrate)navigator.vibrate(0);stopVoice();if($("alarmDialog").open)$("alarmDialog").close()}
 function ringAlarm(slot,key){
  activeAlarmKey=key;const msg=alarmMessage(slot);activeAlarmMsg=msg;
  $("alarmTitle").textContent=msg.title;$("alarmText").textContent=msg.text;$("alarmTime").textContent=slot.label&&slot.label!=="Test"?`${slot.label} insulin reminder`:"Test reminder";
@@ -338,7 +363,7 @@ function ringAlarm(slot,key){
  const activated=!navigator.userActivation||navigator.userActivation.hasBeenActive;
  $("alarmSpeak").textContent=activated?"🔊 Hear it again":"🔊 Tap to hear the message";
  let rounds=0;
- const cycle=()=>{rounds++;chimeOnce();if(navigator.vibrate)navigator.vibrate([300,150,300,150,600]);setTimeout(()=>speak(msg.text,()=>{if(rounds<4&&$("alarmDialog").open)alarmLoop=setTimeout(cycle,15000)}),1400)};
+ const cycle=()=>{rounds++;chimeOnce();if(navigator.vibrate)navigator.vibrate([300,150,300,150,600]);setTimeout(()=>speak(msg.line,()=>{if(rounds<4&&$("alarmDialog").open)alarmLoop=setTimeout(cycle,15000)}),1400)};
  clearTimeout(alarmLoop);cycle();
  clearTimeout(alarmStop);alarmStop=setTimeout(()=>{clearTimeout(alarmLoop);if(navigator.vibrate)navigator.vibrate(0)},120000); // repeats for up to 2 minutes
  if(!$("alarmDialog").open)$("alarmDialog").showModal();
@@ -348,14 +373,14 @@ function replyThen(text,after){clearTimeout(alarmLoop);clearTimeout(alarmStop);i
 $("alarmLog").onclick=()=>replyThen(pickLine(REPLIES.done),()=>openEntry("insulin"));
 $("alarmDismiss").onclick=()=>replyThen(pickLine(REPLIES.dismiss));
 $("alarmSnooze").onclick=()=>{localStorage.setItem("vcSnooze",JSON.stringify({until:Date.now()+10*60000,key:activeAlarmKey}));replyThen(pickLine(REPLIES.snooze));toast("I'll remind you again in 10 minutes.")};
-$("alarmSpeak").onclick=()=>{unlockAudio();if(activeAlarmMsg)speak(activeAlarmMsg.text);$("alarmSpeak").textContent="🔊 Hear it again"};
+$("alarmSpeak").onclick=()=>{unlockAudio();if(activeAlarmMsg)speak(activeAlarmMsg.line);$("alarmSpeak").textContent="🔊 Hear it again"};
 $("testAlarmBtn").onclick=async()=>{if("Notification"in window&&Notification.permission==="default")await Notification.requestPermission();ringAlarm({label:"Test"},"vc-test-"+Date.now());updateReminderUI()};
 if($("voiceToggle")){
  $("voiceToggle").checked=voiceOn();
  $("voiceToggle").onchange=()=>{localStorage.setItem("vcSpeak",$("voiceToggle").checked?"on":"off");$("voicePicker").disabled=!$("voiceToggle").checked};
  $("voicePicker").disabled=!voiceOn();
  $("voicePicker").onchange=e=>{localStorage.setItem("vcVoiceName",e.target.value)};
- $("voicePreview").onclick=()=>{unlockAudio();const was=voiceOn();if(!was)localStorage.setItem("vcSpeak","on");speak(alarmMessage(null).text);if(!was)localStorage.setItem("vcSpeak","off")};
+ $("voicePreview").onclick=()=>{unlockAudio();const was=voiceOn();if(!was)localStorage.setItem("vcSpeak","on");speak(alarmMessage(null).line);if(!was)localStorage.setItem("vcSpeak","off")};
 }
 function checkDailyReminders(){
  renderReminderSlots();
