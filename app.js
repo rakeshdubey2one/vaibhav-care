@@ -383,7 +383,7 @@ $("reportTabs").addEventListener("click",e=>{const b=e.target.closest("[data-rta
 $("closeReports").onclick=()=>$("reportsDialog").close();
 
 /* Report files: upload, open, edit, delete */
-function fileToBase64(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]||"");r.onerror=()=>rej(r.error||new Error("Could not read the file."));r.readAsDataURL(file)})}
+async function fileToBase64(file){const buf=new Uint8Array(await file.arrayBuffer());let s="";for(let i=0;i<buf.length;i+=32768)s+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));return btoa(s)}
 function mimeFor(name,type){if(type)return type;const e=name.split(".").pop().toLowerCase();return {pdf:"application/pdf",csv:"text/csv",jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",heic:"image/heic"}[e]||"application/octet-stream"}
 async function uploadReport(file,meta,onProgress){
  const b64=await fileToBase64(file),n=Math.max(1,Math.ceil(b64.length/CHUNK));
@@ -556,8 +556,10 @@ function chimeOnce(){if(!audioCtx)return;const t=audioCtx.currentTime;[[0,784],[
    hears the same soothing voice, even offline. If a clip can't play, the phone's own voice reads the same words. */
 const canSpeak="speechSynthesis"in window;
 const SWARA="__swara__";
+// Recorded voice is paused (voice decision on hold, no clips recorded): only the phone's own voices are offered.
+const RECORDED_VOICE_READY=false;
 function voiceOn(){return localStorage.getItem("vcSpeak")!=="off"}
-function usingSwara(){const s=localStorage.getItem("vcVoiceName");return !s||s===SWARA}
+function usingSwara(){if(!RECORDED_VOICE_READY)return false;const s=localStorage.getItem("vcVoiceName");return !s||s===SWARA}
 const FEMALE_HINT=/female|woman|heera|neerja|swara|kalpana|veena|zira|aria|jenny|samantha|karen|moira|tessa|sonia|libby|natasha|ananya|lekha/i;
 function englishVoices(){return canSpeak?speechSynthesis.getVoices().filter(v=>/^(en|hi)/i.test(v.lang)):[]}
 function pickVoice(){
@@ -621,13 +623,14 @@ const ALL_VOICE_LINES=[...Object.values(ALARM_LINES).flatMap(s=>s.lines),...Obje
 function fillVoicePicker(){
  const sel=$("voicePicker");if(!sel)return;
  const vs=englishVoices(),saved=localStorage.getItem("vcVoiceName");
- const swaraOpt=`<option value="${SWARA}"${usingSwara()?" selected":""}>Swara · soothing Indian voice ♀ (recommended)</option>`;
- sel.innerHTML=swaraOpt+vs.map(v=>`<option value="${escapeHtml(v.name)}"${!usingSwara()&&v.name===saved?" selected":""}>Phone: ${escapeHtml(v.name)} (${escapeHtml(v.lang)})${FEMALE_HINT.test(v.name)?" ♀":""}</option>`).join("");
+ const swaraOpt=RECORDED_VOICE_READY?`<option value="${SWARA}"${usingSwara()?" selected":""}>Swara · soothing Indian voice ♀</option>`:"";
+ const cur=usingSwara()?null:pickVoice()?.name;
+ sel.innerHTML=swaraOpt+vs.map(v=>`<option value="${escapeHtml(v.name)}"${v.name===cur?" selected":""}>Phone: ${escapeHtml(v.name)} (${escapeHtml(v.lang)})${FEMALE_HINT.test(v.name)?" ♀":""}</option>`).join("");
 }
 fillVoicePicker();
 if(canSpeak){speechSynthesis.addEventListener?.("voiceschanged",fillVoicePicker);setTimeout(fillVoicePicker,600)}
 // Warm the offline cache with the Swara clips shortly after the app opens.
-window.addEventListener("load",()=>setTimeout(()=>ALL_VOICE_LINES.forEach(l=>fetch(`audio/${l.id}.mp3`).catch(()=>{})),4000));
+if(RECORDED_VOICE_READY)window.addEventListener("load",()=>setTimeout(()=>ALL_VOICE_LINES.forEach(l=>fetch(`audio/${l.id}.mp3`).catch(()=>{})),4000));
 
 function stopAlarm(){clearTimeout(alarmLoop);clearTimeout(alarmStop);alarmLoop=null;if(navigator.vibrate)navigator.vibrate(0);stopVoice();if($("alarmDialog").open)$("alarmDialog").close()}
 function ringAlarm(slot,key){
