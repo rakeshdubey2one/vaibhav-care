@@ -43,7 +43,14 @@ The application does not delete existing entries. Family members can edit saved 
 
 ## Glucose / Libre 2 note
 
-Glucose values are entered from the Libre 2 display/app or a finger-prick meter. This build does **not** connect to LibreView, continuously import sensor readings, or interpret sensor trends automatically. The chart and CSV include only values actually logged in Vaibhav Care. If a supported official export/import workflow is added later, validate the source format and timestamps before importing.
+Glucose values can be entered by hand from the Libre 2 display/app or a finger-prick meter. The app does **not** connect to LibreView or log in to Abbott; sensor history comes in only through a user-initiated CSV import.
+
+**Libre CSV import:** under the weekly chart, *Import Libre CSV* reads a LibreView export (LibreView → Glucose History → Download glucose data). Parsing lives in `libre-import.js` (columns are found by header name; mg/dL or mmol/L; day-first or month-first dates; timestamps are the phone's local time).
+- Only sensor (Record Type 0, every 15 min) and scan (Type 1) glucose rows are imported. LibreLink insulin/food/notes rows are skipped, so the app's insulin log stays the record of doses actually given.
+- Only readings within 14 days of the newest reading in the file are kept (`LIBRE_RECENT_DAYS` in `app.js`); older feed is skipped and counted.
+- A confirmation shows counts and the date range before anything is written. Re-importing merges and never duplicates.
+- Readings are stored as one `libreDay` document per day (`entries/libre-YYYY-MM-DD`, an array of `{t, v, k}`) so ~96 readings a day don't crowd out diary entries in the 1,000-entry listener. No Firestore rule change is needed.
+- Sensor data feeds the glucose card, lows (counted as episodes: readings below 70 more than 30 min apart start a new one), weekly stats and chart (thin red line), the timeline (one summary row per day) and the doctor CSV (labelled "imported"). Each day's imported data can be removed from the Glucose list.
 
 ## Clinical and privacy boundaries
 

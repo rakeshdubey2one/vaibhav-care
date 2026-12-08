@@ -181,3 +181,15 @@
 .voice-settings .edit-btn{background:#fff;border-color:#f1c6db;color:#8a2f5c}
 .alarm-message{font-size:14px!important;color:#3d4f4a!important;line-height:1.55!important;margin:4px 0 12px!important}
 .speak-btn{border:1px solid #f1c6db;background:#fff4f9;color:#8a2f5c;border-radius:999px;padding:8px 14px;font-size:12px;font-weight:800;margin-bottom:4px}
+/* Libre sensor import */
+.panel-actions{display:flex;flex-wrap:wrap;gap:8px}
+.sensor-row{cursor:pointer}
+.sensor-block{border:1px solid #f7c6c9;background:#fff8f8;border-radius:15px;padding:11px 12px;margin:6px 0 10px}
+.sensor-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sensor-block p{font-size:11px;margin:8px 0 4px;color:var(--ink)}
+.sensor-block summary{font-size:11px;font-weight:700;color:var(--teal);cursor:pointer;padding:4px 0}
+.sensor-list{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:4px 10px;max-height:260px;overflow:auto}
+.sensor-list li{display:flex;align-items:baseline;gap:6px;font-size:11px;padding:3px 0;border-bottom:1px dashed var(--line)}
+.sensor-list li span{color:var(--muted);min-width:58px}
+.sensor-list li small{color:var(--muted);font-size:9px}
+.sensor-list .lvl-low{color:#d9443a}.sensor-list .lvl-range{color:#2f9e6b}.sensor-list .lvl-high{color:#c4740c}

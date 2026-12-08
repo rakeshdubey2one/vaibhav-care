@@ -1,12 +1,17 @@
 // Vaibhav Care — family diabetes, nutrition and routine diary.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, setDoc, query, orderBy, limit, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, setDoc, query, orderBy, limit, onSnapshot, serverTimestamp, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { parseLibreCsv, mergeDayReadings, lowEpisodes } from "./libre-import.js";
 
 const firebaseConfig={apiKey:"AIzaSyDpDY7Io9AHp1CHxVm3s6JE5acc9UkcIxU",authDomain:"vaibhav-care.firebaseapp.com",projectId:"vaibhav-care",storageBucket:"vaibhav-care.firebasestorage.app",messagingSenderId:"393110682354",appId:"1:393110682354:web:e4d2e2c7769941d051ae6b"};
 const allowedEmails=["rakeshdubey2one@gmail.com","reenadubey211@gmail.com","vaibhavpdubey@gmail.com","upadhyayshikha2005@gmail.com"];
 const configured=!Object.values(firebaseConfig).some(v=>v.startsWith("REPLACE_"));
 let auth,db,currentUser=null,unsubscribe=null,unsubscribeFoods=null,entries=[],foodLibrary=[],editingId=null;
+// Libre sensor data imported from a LibreView CSV: one "libreDay" doc per day holds that day's readings.
+// They are kept apart from diary entries (not editable one by one) and merged in for glucose views.
+let sensorDays=[],sensorReadings=[];
+const LIBRE_RECENT_DAYS=14; // import only the latest stretch of an export; older feed is skipped
 let selectedDate=startOfDay(new Date());
 let dayListKind="meal";
 const REMINDER_SLOTS=[{t:"07:00",label:"7:00 AM"},{t:"13:00",label:"1:00 PM"},{t:"19:00",label:"7:00 PM"},{t:"22:00",label:"10:00 PM"}];
@@ -18,7 +23,7 @@ $("todayLabel").textContent=new Date().toLocaleDateString("en-IN",{weekday:"shor
 const starterFoods=["Idli","Dosa","Sambar","Coconut chutney","Rice","Chapati","Roti","Dal","Curd","Milk","Bread","Egg","Banana","Apple","Upma","Poha","Oats","Chicken","Fish","Vegetables","Biryani"];
 const schemas={
  meal:{title:"Food & meal",eyebrow:"NUTRITION LOG",fields:`<label>Meal<select id="mealType" required><option>Breakfast</option><option>Mid-morning snack</option><option>Lunch</option><option>Evening snack</option><option>Dinner</option><option>Bedtime snack</option></select></label><div class="meal-items-head"><b>Food items</b><span>Add each item separately</span></div><datalist id="foodSuggestions"></datalist><div id="mealItems" class="meal-items"></div><button type="button" id="addMealItem" class="add-item-btn">＋ Add another food item</button><p class="field-hint">Use the microphone for food, portion or notes. Check the recognised text before saving.</p><p class="field-hint">Food names are saved to the shared family food library as you log them. Carbohydrates are optional; enter them only when known.</p>`},
- glucose:{title:"Glucose reading",eyebrow:"GLUCOSE LOG",fields:`<div class="field-row"><label>Glucose (mg/dL)<input id="glucose" type="number" min="20" max="600" required placeholder="e.g. 145"></label><label>Source<select id="source"><option>Libre 2</option><option>Finger-prick meter</option><option>Other</option></select></label></div><label>When was it taken?<select id="glucoseContext"><option>Fasting</option><option>Before meal</option><option>1–2 hours after meal</option><option>Bedtime</option><option>Overnight</option><option>During symptoms</option><option>After treating a low</option><option>Other</option></select></label><p class="field-hint">Enter the value and time shown by Libre 2 or your meter. This does not import continuous sensor data automatically.</p>`},
+ glucose:{title:"Glucose reading",eyebrow:"GLUCOSE LOG",fields:`<div class="field-row"><label>Glucose (mg/dL)<input id="glucose" type="number" min="20" max="600" required placeholder="e.g. 145"></label><label>Source<select id="source"><option>Libre 2</option><option>Finger-prick meter</option><option>Other</option></select></label></div><label>When was it taken?<select id="glucoseContext"><option>Fasting</option><option>Before meal</option><option>1–2 hours after meal</option><option>Bedtime</option><option>Overnight</option><option>During symptoms</option><option>After treating a low</option><option>Other</option></select></label><p class="field-hint">Enter the value and time shown by Libre 2 or your meter. To bring in Libre sensor history, use “Import Libre CSV” under the weekly chart.</p>`},
  insulin:{title:"Insulin record",eyebrow:"MEDICATION LOG",fields:`<label>Insulin<select id="insulinType"><option>Fiasp</option><option>Tresiba</option><option>Other</option></select></label><div class="field-row"><label>Dose (units)<input id="dose" type="number" min="0" max="200" step="0.5" required placeholder="As prescribed"></label><label>Administration site (optional)<input id="site" placeholder="e.g. abdomen / thigh"></label></div><p class="field-hint">Record the dose actually administered. Use the clinician's instructions for all treatment decisions.</p>`},
  activity:{title:"Activity & sleep",eyebrow:"MOVEMENT & REST",fields:`<label>What are you recording?<select id="activityType"><option>Walking</option><option>Sports</option><option>Workout</option><option>Cycling</option><option>Other activity</option><option>Sleep</option></select></label><div id="activityFields"><div class="field-row"><label>Duration (minutes)<input id="duration" type="number" min="1" placeholder="e.g. 30"></label><label>Intensity<select id="intensity"><option>Light</option><option>Moderate</option><option>Vigorous</option></select></label></div><p class="field-hint">Intensity describes effort level. Add relevant context in notes if useful.</p></div><div id="sleepFields" class="hidden"><div class="field-row"><label>Sleep start<input id="sleepStart" type="datetime-local"></label><label>Sleep end / wake-up<input id="sleepEnd" type="datetime-local"></label></div><label>Sleep duration (calculated)<input id="sleepDuration" type="text" readonly placeholder="Choose start and end times"></label><p class="field-hint">Duration is calculated automatically. No activity intensity is needed for sleep.</p></div>`}
 };
@@ -155,8 +160,21 @@ function openDayList(kind=dayListKind,show=true){
  if(kind==="meal"){const carbs=items.filter(x=>x.carbs!=null).reduce((s,x)=>s+Number(x.carbs),0);if(carbs)summary+=` · ${carbs} g carbs recorded`}
  if(kind==="insulin"&&items.length){const t={};items.forEach(x=>{t[x.insulin]=(t[x.insulin]||0)+Number(x.dose||0)});summary+=" · "+Object.entries(t).map(([n,u])=>`${n} ${u} u`).join(", ")}
  $("dayListSummary").textContent=summary;
- $("dayList").innerHTML=items.length?items.map(x=>entryRowHtml(x,false)).join(""):`<p class="empty-state">${k.empty}</p>`;
+ // Imported Libre sensor readings for this day (glucose and lows tabs only).
+ let sensorHtml="";
+ if(kind==="glucose"||kind==="low"){
+  const sr=sensorForDay(selectedDate).filter(r=>kind==="glucose"||r.value<70);
+  if(sr.length){
+   const s=glucoseSummary(sr);
+   summary+=kind==="glucose"?` · ${sr.length} Libre sensor readings`:` · ${lowEpisodes(sr)} low episode(s) on the sensor`;
+   const rows=[...sr].sort(byTimeDesc).map(r=>`<li><span>${formatClock(r.occurredAt)}</span><b class="lvl-${glucoseLevel(r.value)}">${r.value}</b><small>${r.kind==="scan"?"scan":"sensor"}</small></li>`).join("");
+   sensorHtml=`<div class="sensor-block"><div class="sensor-head"><span class="category-chip chip-glucose"><span>📡</span>Libre sensor · imported</span>${kind==="glucose"?`<button type="button" class="delete-btn" id="removeSensorDay">Remove imported data</button>`:""}</div>${kind==="glucose"?`<p>Average <b>${s.avg}</b> mg/dL · range ${s.min}–${s.max} · <b>${s.inRange}%</b> of sensor readings 70–180</p>`:""}<details><summary>Show all ${sr.length} readings</summary><ul class="sensor-list">${rows}</ul></details></div>`;
+  }
+ }
+ $("dayListSummary").textContent=summary;
+ $("dayList").innerHTML=sensorHtml+(items.length?items.map(x=>entryRowHtml(x,false)).join(""):(sensorHtml?"":`<p class="empty-state">${k.empty}</p>`));
  bindRowActions($("dayList"),"dayListDialog");
+ if($("removeSensorDay"))$("removeSensorDay").onclick=()=>removeSensorDay(selectedDate);
  if(show&&!$("dayListDialog").open)$("dayListDialog").showModal();
 }
 $("dayListTabs").addEventListener("click",e=>{const b=e.target.closest("[data-kind]");if(b)openDayList(b.dataset.kind,false)});
@@ -178,21 +196,62 @@ function openHistory(show=true){
 $("historyBtn").addEventListener("click",()=>openHistory());$("historyAllDates").addEventListener("change",()=>openHistory(false));$("closeHistory").onclick=()=>$("historyDialog").close();
 
 /* ---------- Main render ---------- */
+/* ---------- Libre sensor helpers ---------- */
+function flattenSensorDays(){
+ sensorReadings=[];
+ sensorDays.forEach(d=>{const [y,m,dd]=(d.day||"").split("-").map(Number);if(!y)return;(d.readings||[]).forEach(r=>{const [h,mi]=r.t.split(":").map(Number);sensorReadings.push({type:"glucose",value:r.v,occurredAt:new Date(y,m-1,dd,h,mi).toISOString(),kind:r.k==="s"?"scan":"historic",source:"Libre 2 (imported)",context:r.k==="s"?"Sensor scan":"Sensor (every 15 min)",imported:true})})});
+ sensorReadings.sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt));
+}
+function sensorForDay(d){return sensorReadings.filter(r=>sameDay(r.occurredAt,d))}
+function glucoseSummary(rs){const v=rs.map(r=>r.value);return {avg:Math.round(v.reduce((a,b)=>a+b,0)/v.length),min:Math.min(...v),max:Math.max(...v),inRange:Math.round(v.filter(x=>x>=70&&x<=180).length/v.length*100)}}
+async function removeSensorDay(d){
+ const id=`libre-${dateKey(d)}`;if(!currentUser||!sensorDays.some(x=>x.id===id))return;
+ if(!confirm(`Remove the imported Libre sensor readings for ${d.toLocaleDateString("en-IN",{day:"numeric",month:"short"})}? Readings logged by hand stay. You can import the CSV again later.`))return;
+ try{await deleteDoc(doc(db,"families","vaibhav-care","entries",id));toast("Imported sensor readings removed for this day.")}catch(err){console.error(err);toast("Could not remove the sensor readings. Please try again.")}
+}
+async function importLibreFile(file){
+ if(!currentUser||!db){toast("Please sign in with a family account before importing.");return}
+ let parsed;
+ try{parsed=parseLibreCsv(await file.text(),{recentDays:LIBRE_RECENT_DAYS})}catch(err){alert(err.message);return}
+ if(!parsed.counts.total){alert("No glucose readings were found in this file.");return}
+ const plan=Object.entries(parsed.days).map(([day,rs])=>{const existing=sensorDays.find(x=>x.id===`libre-${day}`);const m=mergeDayReadings(existing?.readings||[],rs);return {day,existing,...m}});
+ const added=plan.reduce((s,p)=>s+p.added,0);
+ const f=s=>{const [y,m,d]=s.split(" ")[0].split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})};
+ const sk=parsed.skipped,skipBits=[sk.older&&`${sk.older} older readings (more than ${LIBRE_RECENT_DAYS} days before the latest)`,sk.insulin&&`${sk.insulin} insulin note(s)`,sk.food&&`${sk.food} food note(s)`,sk.notes&&`${sk.notes} other notes/events`,sk.unreadable&&`${sk.unreadable} unreadable row(s)`].filter(Boolean);
+ const msg=`LibreView export · ${parsed.device}\n\n${parsed.counts.total} glucose readings (${parsed.counts.historic} sensor, ${parsed.counts.scan} scans)\n${f(parsed.first)} – ${f(parsed.last)} · ${plan.length} day(s)\n\nNew to the app: ${added}\nAlready imported: ${parsed.counts.total-added}${skipBits.length?`\n\nNot imported: ${skipBits.join(", ")}.`:""}\n\nInsulin from LibreLink is not copied; keep logging doses in this app.`;
+ if(!added){alert(msg+"\n\nNothing new to import.");return}
+ if(!confirm(msg+"\n\nImport now?"))return;
+ try{
+  const batch=writeBatch(db),now=serverTimestamp();
+  plan.filter(p=>p.added).forEach(p=>{
+   const last=p.readings.at(-1),[y,m,d]=p.day.split("-").map(Number),[h,mi]=last.t.split(":").map(Number);
+   const data={type:"libreDay",day:p.day,occurredAt:new Date(y,m-1,d,h,mi).toISOString(),readings:p.readings,readingCount:p.readings.length,source:"LibreView CSV",device:parsed.device,updatedBy:currentUser.email,updatedAt:now};
+   if(!p.existing){data.createdBy=currentUser.email;data.createdAt=now}
+   batch.set(doc(db,"families","vaibhav-care","entries",`libre-${p.day}`),data,{merge:true});
+  });
+  await batch.commit();
+  toast(`Imported ${added} Libre readings across ${plan.filter(p=>p.added).length} day(s).`);
+ }catch(err){console.error(err);alert("Import failed: "+(err.message||err))}
+}
+
 function renderOverview(dayEntries){
- const readings=dayEntries.filter(x=>x.type==="glucose").sort(byTimeDesc);
+ const logged=dayEntries.filter(x=>x.type==="glucose");
+ const sensor=sensorForDay(selectedDate);
+ const readings=[...logged,...sensor].sort(byTimeDesc);
  const latest=readings[0];const lvl=latest?glucoseLevel(latest.value):"none";
  $("latestGlucose").textContent=latest?latest.value:"—";
  $("glucoseMetric").dataset.level=lvl;
  $("glucoseState").textContent=LEVEL_TEXT[lvl];
- $("glucoseMeta").textContent=latest?`at ${formatClock(latest.occurredAt)} · ${readings.length} reading${readings.length===1?"":"s"}`:(isSelectedToday()?"none logged today":"none logged this day");
+ $("glucoseMeta").textContent=latest?`at ${formatClock(latest.occurredAt)} · ${logged.length?`${logged.length} logged`:""}${logged.length&&sensor.length?" + ":""}${sensor.length?`${sensor.length} sensor`:""}`:(isSelectedToday()?"none logged today":"none logged this day");
 
  const meals=dayEntries.filter(x=>x.type==="meal").sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt));
  $("mealCount").textContent=meals.length;
  $("mealDots").innerHTML=meals.length?meals.slice(0,6).map(x=>{const m=categoryMeta(x);return `<i class="${m.cls}" title="${escapeHtml(m.label)}">${m.icon}</i>`}).join(""):'<span class="dots-empty">Nothing yet</span>';
  $("mealMeta").textContent="tap to view / edit";
 
- const lows=readings.filter(x=>x.value<70);
- $("lowCount").textContent=lows.length;
+ // A low on the sensor is ~4 readings an hour, so count episodes rather than readings.
+ const lows=readings.filter(x=>x.value<70),episodes=lowEpisodes(readings);
+ $("lowCount").textContent=episodes;
  $("lowMetric").dataset.level=lows.length?"some":"zero";
  $("lowState").textContent=lows.length?"Review with notes":"None recorded";
  $("lowMeta").textContent=lows.length?`lowest ${Math.min(...lows.map(x=>x.value))} mg/dL`:"below 70 mg/dL";
@@ -201,27 +260,35 @@ function render(){
  syncDateBars();
  const dayEntries=entries.filter(x=>sameDay(x.occurredAt,selectedDate));
  renderOverview(dayEntries);
- const timeline=$("timeline");
- if(!dayEntries.length){timeline.className="timeline empty-state";timeline.textContent="No entries recorded for this date. Choose another date or add an entry."}
+ const timeline=$("timeline"),daySensor=sensorForDay(selectedDate);
+ let sensorRow="";
+ if(daySensor.length){const s=glucoseSummary(daySensor);sensorRow=`<div class="timeline-item sensor-row" data-open-sensor><div class="timeline-symbol chip-glucose">📡</div><div class="timeline-copy"><span class="category-chip chip-glucose"><span>📡</span>Libre sensor</span><b class="entry-headline">${daySensor.length} readings imported</b><p>Average ${s.avg} mg/dL · range ${s.min}–${s.max} · ${s.inRange}% in 70–180</p></div><span class="timeline-time entry-time-chip chip-glucose">${formatClock(daySensor[0].occurredAt)}–${formatClock(daySensor.at(-1).occurredAt)}</span><div class="entry-actions"><button type="button" class="edit-btn timeline-edit" data-open-sensor>View</button></div></div>`}
+ if(!dayEntries.length&&!sensorRow){timeline.className="timeline empty-state";timeline.textContent="No entries recorded for this date. Choose another date or add an entry."}
  else{
   timeline.className="timeline";
-  timeline.innerHTML=[...dayEntries].sort(byTimeDesc).map(x=>{const m=categoryMeta(x);return `<div class="timeline-item"><div class="timeline-symbol ${m.cls}">${m.icon}</div><div class="timeline-copy">${categoryChip(x)}${headlineHtml(x)}<p>${escapeHtml(entryDescription(x))}${x.notes?" · "+escapeHtml(x.notes):""}</p></div><span class="timeline-time entry-time-chip ${m.cls}">${formatClock(x.occurredAt)}</span><div class="entry-actions"><button type="button" class="edit-btn timeline-edit" data-edit="${x.id}">Edit</button><button type="button" class="delete-btn" data-delete="${x.id}">Delete</button></div></div>`}).join("");
+  timeline.innerHTML=sensorRow+[...dayEntries].sort(byTimeDesc).map(x=>{const m=categoryMeta(x);return `<div class="timeline-item"><div class="timeline-symbol ${m.cls}">${m.icon}</div><div class="timeline-copy">${categoryChip(x)}${headlineHtml(x)}<p>${escapeHtml(entryDescription(x))}${x.notes?" · "+escapeHtml(x.notes):""}</p></div><span class="timeline-time entry-time-chip ${m.cls}">${formatClock(x.occurredAt)}</span><div class="entry-actions"><button type="button" class="edit-btn timeline-edit" data-edit="${x.id}">Edit</button><button type="button" class="delete-btn" data-delete="${x.id}">Delete</button></div></div>`}).join("");
   bindRowActions(timeline,null);
+  timeline.querySelectorAll("[data-open-sensor]").forEach(el=>el.addEventListener("click",e=>{e.stopPropagation();openDayList("glucose")}));
  }
  const {start,end}=weekRange();
- const week=entries.filter(x=>x.type==="glucose"&&new Date(x.occurredAt)>=start&&new Date(x.occurredAt)<=end).sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt));
- renderWeekStats(week);drawChart(week,start,end);
+ const inWeek=x=>new Date(x.occurredAt)>=start&&new Date(x.occurredAt)<=end,byTimeAsc=(a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt);
+ const week=entries.filter(x=>x.type==="glucose"&&inWeek(x)).sort(byTimeAsc);
+ const weekSensor=sensorReadings.filter(inWeek);
+ // Stats use logged readings + 15-minute sensor readings (scans would double-count the same period).
+ renderWeekStats([...week,...weekSensor.filter(r=>r.kind==="historic")].sort(byTimeAsc),weekSensor.length>0);drawChart(week,start,end,weekSensor);
  renderReminderSlots();
 }
-function renderWeekStats(week){
+function renderWeekStats(week,hasSensor=false){
  if(!week.length){$("weekStats").innerHTML='<span class="stat-empty">No glucose readings logged in this week.</span>';return}
  const avg=Math.round(week.reduce((s,x)=>s+x.value,0)/week.length);
  const inRange=Math.round(week.filter(x=>glucoseLevel(x.value)==="range").length/week.length*100);
- const lows=week.filter(x=>x.value<70).length,highs=week.filter(x=>x.value>180).length;
- $("weekStats").innerHTML=`<div><b>${week.length}</b><span>readings</span></div><div><b>${avg}</b><span>average mg/dL</span></div><div class="st-range"><b>${inRange}%</b><span>of logged readings 70–180</span></div><div class="st-low"><b>${lows}</b><span>below 70</span></div><div class="st-high"><b>${highs}</b><span>above 180</span></div>`;
+ const highs=week.filter(x=>x.value>180).length;
+ const pct=n=>`${Math.round(n/week.length*100)}%`;
+ // With sensor data, show lows as episodes and highs as share of time; otherwise raw counts.
+ $("weekStats").innerHTML=`<div><b>${week.length}</b><span>readings${hasSensor?" (incl. sensor)":""}</span></div><div><b>${avg}</b><span>average mg/dL</span></div><div class="st-range"><b>${inRange}%</b><span>of ${hasSensor?"":"logged "}readings 70–180</span></div><div class="st-low"><b>${hasSensor?lowEpisodes(week):week.filter(x=>x.value<70).length}</b><span>${hasSensor?"low episodes":"below 70"}</span></div><div class="st-high"><b>${hasSensor?pct(highs):highs}</b><span>above 180</span></div>`;
 }
 const LEVEL_COLOR={low:"#d9443a",range:"#2f9e6b",high:"#e08a16"};
-function drawChart(readings,start,end){
+function drawChart(readings,start,end,sensor=[]){
  const c=$("trendChart"),ctx=c.getContext("2d"),w=c.clientWidth||300,h=190,dpr=window.devicePixelRatio||1;
  c.width=w*dpr;c.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
  const p={l:30,r:10,t:10,b:24},min=40,max=320,ih=h-p.t-p.b,iw=w-p.l-p.r;
@@ -231,16 +298,20 @@ function drawChart(readings,start,end){
  [70,180,250].forEach(v=>{const y=yOf(v);ctx.beginPath();ctx.moveTo(p.l,y);ctx.lineTo(w-p.r,y);ctx.stroke();ctx.fillText(v,p.l-25,y+3)});
  for(let i=0;i<7;i++){const d=new Date(start);d.setDate(d.getDate()+i);const x=xOf(d.getTime()+12*3600000);ctx.fillStyle=i===6?"#176b62":"#82918a";ctx.textAlign="center";ctx.fillText(d.toLocaleDateString("en-IN",{weekday:"short"}).slice(0,2)+" "+d.getDate(),x,h-7);if(i){const gx=xOf(startOfDay(d).getTime());ctx.strokeStyle="#f0f4f1";ctx.beginPath();ctx.moveTo(gx,p.t);ctx.lineTo(gx,p.t+ih);ctx.stroke()}}
  ctx.textAlign="left";
- if(!readings.length){ctx.fillStyle="#82918a";ctx.fillText("Add glucose readings to see this week's pattern",p.l+8,p.t+ih/2);return}
- if(readings.length>1){ctx.strokeStyle="rgba(36,125,108,.55)";ctx.lineWidth=2;ctx.beginPath();readings.forEach((r,i)=>{const x=xOf(new Date(r.occurredAt)),y=yOf(r.value);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()}
+ if(!readings.length&&!sensor.length){ctx.fillStyle="#82918a";ctx.fillText("Add glucose readings to see this week's pattern",p.l+8,p.t+ih/2);return}
+ // Sensor trace: thin line, broken where there is a gap of more than 45 minutes (sensor off / not scanned).
+ if(sensor.length){ctx.strokeStyle="rgba(161,43,51,.55)";ctx.lineWidth=1.3;ctx.lineJoin="round";ctx.beginPath();let prev=null;sensor.forEach(r=>{const t=new Date(r.occurredAt).getTime(),x=xOf(t),y=yOf(r.value);if(prev!==null&&t-prev<=45*60000)ctx.lineTo(x,y);else ctx.moveTo(x,y);prev=t});ctx.stroke()}
+ if(readings.length>1&&!sensor.length){ctx.strokeStyle="rgba(36,125,108,.55)";ctx.lineWidth=2;ctx.beginPath();readings.forEach((r,i)=>{const x=xOf(new Date(r.occurredAt)),y=yOf(r.value);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()}
  readings.forEach(r=>{const x=xOf(new Date(r.occurredAt)),y=yOf(r.value);ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();ctx.fillStyle=LEVEL_COLOR[glucoseLevel(r.value)];ctx.beginPath();ctx.arc(x,y,3.8,0,Math.PI*2);ctx.fill()});
 }
 window.addEventListener("resize",()=>{clearTimeout(drawChart.t);drawChart.t=setTimeout(render,150)});
 
-function exportDoctorCSV(){const rows=[["Date/time","Category","Detail","Value","Unit","Source","Context","Food items","Portion","Carbs (g)","Duration (minutes)","Sleep start","Sleep end","Intensity","Notes"]];[...entries].sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt)).forEach(x=>{const detail=x.type==="meal"?x.meal:x.type==="glucose"?"Blood glucose":x.type==="insulin"?x.insulin:x.activity;rows.push([new Date(x.occurredAt).toLocaleString("en-IN"),x.type,detail,x.value??x.dose??"",x.type==="glucose"?"mg/dL":x.type==="insulin"?"units":"",x.source||"",x.context||"",x.items?.map(i=>i.food).join("; ")||x.food||"",x.items?.map(i=>i.portion).join("; ")||x.portion||"",x.carbs??"",x.duration??"",x.sleepStart?new Date(x.sleepStart).toLocaleString("en-IN"):"",x.sleepEnd?new Date(x.sleepEnd).toLocaleString("en-IN"):"",x.intensity||"",x.notes||""]) });const csv=rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");const blob=new Blob(["﻿"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`Vaibhav-Care-doctor-summary-${new Date().toISOString().slice(0,10)}.csv`;a.click();URL.revokeObjectURL(url);toast("Doctor summary downloaded. Review it before sharing.")}
+function exportDoctorCSV(){const rows=[["Date/time","Category","Detail","Value","Unit","Source","Context","Food items","Portion","Carbs (g)","Duration (minutes)","Sleep start","Sleep end","Intensity","Notes"]];[...entries,...sensorReadings].sort((a,b)=>new Date(a.occurredAt)-new Date(b.occurredAt)).forEach(x=>{const detail=x.type==="meal"?x.meal:x.imported?(x.kind==="scan"?"Libre scan (imported)":"Libre sensor (imported)"):x.type==="glucose"?"Blood glucose":x.type==="insulin"?x.insulin:x.activity;rows.push([new Date(x.occurredAt).toLocaleString("en-IN"),x.type,detail,x.value??x.dose??"",x.type==="glucose"?"mg/dL":x.type==="insulin"?"units":"",x.source||"",x.context||"",x.items?.map(i=>i.food).join("; ")||x.food||"",x.items?.map(i=>i.portion).join("; ")||x.portion||"",x.carbs??"",x.duration??"",x.sleepStart?new Date(x.sleepStart).toLocaleString("en-IN"):"",x.sleepEnd?new Date(x.sleepEnd).toLocaleString("en-IN"):"",x.intensity||"",x.notes||""]) });const csv=rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");const blob=new Blob(["﻿"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`Vaibhav-Care-doctor-summary-${new Date().toISOString().slice(0,10)}.csv`;a.click();URL.revokeObjectURL(url);toast("Doctor summary downloaded. Review it before sharing.")}
 $("exportReportBtn").addEventListener("click",exportDoctorCSV);
+$("importLibreBtn").addEventListener("click",()=>{if(!currentUser){toast("Please sign in with a family account before importing.");return}$("libreFile").click()});
+$("libreFile").addEventListener("change",async e=>{const f=e.target.files?.[0];e.target.value="";if(f)await importLibreFile(f)});
 
-if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,user=>{currentUser=user;if(user){if(!allowedEmails.includes((user.email||"").toLowerCase())){signOut(auth);toast("This Google account is not on the family access list.");return}$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");$("connectionStatus").textContent="Connected · "+user.email;if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods();const q=query(collection(db,"families","vaibhav-care","entries"),orderBy("occurredAt","desc"),limit(1000));unsubscribe=onSnapshot(q,snap=>{entries=snap.docs.map(d=>({id:d.id,...d.data()}));refreshAll()},err=>{console.error(err);toast("Could not load family records.")});unsubscribeFoods=onSnapshot(collection(db,"families","vaibhav-care","foodLibrary"),snap=>{foodLibrary=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));refreshFoodSuggestions()},err=>{console.warn("Food library unavailable; starter food list remains available.",err)})}else{$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");$("connectionStatus").textContent="Not signed in";entries=[];foodLibrary=[];render();if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods()}})}else{$("connectionStatus").textContent="Preview mode · configure Firebase to save shared records";render()}
+if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,user=>{currentUser=user;if(user){if(!allowedEmails.includes((user.email||"").toLowerCase())){signOut(auth);toast("This Google account is not on the family access list.");return}$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");$("connectionStatus").textContent="Connected · "+user.email;if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods();const q=query(collection(db,"families","vaibhav-care","entries"),orderBy("occurredAt","desc"),limit(1000));unsubscribe=onSnapshot(q,snap=>{const all=snap.docs.map(d=>({id:d.id,...d.data()}));entries=all.filter(x=>x.type!=="libreDay");sensorDays=all.filter(x=>x.type==="libreDay");flattenSensorDays();refreshAll()},err=>{console.error(err);toast("Could not load family records.")});unsubscribeFoods=onSnapshot(collection(db,"families","vaibhav-care","foodLibrary"),snap=>{foodLibrary=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));refreshFoodSuggestions()},err=>{console.warn("Food library unavailable; starter food list remains available.",err)})}else{$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");$("connectionStatus").textContent="Not signed in";entries=[];sensorDays=[];sensorReadings=[];foodLibrary=[];render();if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods()}})}else{$("connectionStatus").textContent="Preview mode · configure Firebase to save shared records";render()}
 
 /* ---------- Insulin reminders: 7 AM, 1 PM, 7 PM, 10 PM ----------
    While the app is open (or recently used) it rings: notification + vibration + beeping alarm screen.

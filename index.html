@@ -84,8 +84,8 @@
         <div class="week-stats" id="weekStats"></div>
         <div class="chart-wrap"><canvas id="trendChart" height="190" aria-label="Glucose readings for the selected week"></canvas></div>
         <div class="chart-legend"><span><i class="lg-low"></i>Below 70</span><span><i class="lg-range"></i>70–180</span><span><i class="lg-high"></i>Above 180</span></div>
-        <div class="panel-actions"><button type="button" class="edit-btn" id="exportReportBtn">⤓ Download doctor summary (CSV)</button></div>
-        <p class="chart-note">This chart displays manually logged readings only. Libre 2 continuous data is not automatically imported. The CSV summary includes recorded meals, glucose, insulin, activity and sleep for clinician review.</p>
+        <div class="panel-actions"><button type="button" class="edit-btn" id="exportReportBtn">⤓ Download doctor summary (CSV)</button><button type="button" class="edit-btn" id="importLibreBtn">⤒ Import Libre CSV</button><input type="file" id="libreFile" accept=".csv,text/csv" class="hidden"></div>
+        <p class="chart-note">Dots are readings logged in the app; the thin red line is Libre sensor data imported from a LibreView CSV export (LibreView → Glucose History → Download). Only the latest two weeks of an export are imported, and importing the same file twice adds nothing new. The CSV summary includes recorded meals, glucose (logged and imported), insulin, activity and sleep for clinician review.</p>
       </section>
 
       <section class="panel reminder-panel">
