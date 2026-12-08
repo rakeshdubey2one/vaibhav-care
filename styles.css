@@ -235,3 +235,9 @@
 .upload-row .check-label{display:block;font-size:12px;margin-bottom:6px;overflow-wrap:anywhere}
 #resultDelete{width:100%;margin-top:8px}
 @media(max-width:520px){.report-item .entry-actions{flex-wrap:wrap;justify-content:flex-end}.result-row summary{grid-template-columns:1fr auto}.result-row .flag{grid-column:2;justify-self:end}}
+
+/* View-only family accounts: hide every control that changes records */
+body.read-only .quick-grid,body.read-only .section-head:has(+ .quick-grid),body.read-only .bottom-nav [data-open],
+body.read-only [data-edit],body.read-only [data-delete],body.read-only #removeSensorDay,body.read-only #importLibreBtn,
+body.read-only #addReportFilesBtn,body.read-only #addResultBtn,body.read-only [data-edit-result],body.read-only [data-edit-report],
+body.read-only [data-delete-report],body.read-only #bannerLog,body.read-only #reportsDialog .field-hint:first-of-type{display:none!important}

@@ -7,6 +7,10 @@ import { buildInsights, parseLabCsv, isLabCsv, labDocId, labCsv, groupResults, g
 
 const firebaseConfig={apiKey:"AIzaSyDpDY7Io9AHp1CHxVm3s6JE5acc9UkcIxU",authDomain:"vaibhav-care.firebaseapp.com",projectId:"vaibhav-care",storageBucket:"vaibhav-care.firebasestorage.app",messagingSenderId:"393110682354",appId:"1:393110682354:web:e4d2e2c7769941d051ae6b"};
 const allowedEmails=["rakeshdubey2one@gmail.com","reenadubey211@gmail.com","vaibhavpdubey@gmail.com","upadhyayshikha2005@gmail.com","drpreetisaxena14@gmail.com","princesshimanshi02@gmail.com","parvati.upadhyay@gmail.com"];
+// View-only accounts can see everything but not add, edit or delete (also enforced in firestore.rules).
+const viewOnlyEmails=["upadhyayshikha2005@gmail.com","drpreetisaxena14@gmail.com","princesshimanshi02@gmail.com"];
+const canEdit=()=>!!currentUser&&!viewOnlyEmails.includes((currentUser.email||"").toLowerCase());
+function viewOnlyBlock(){if(currentUser&&!canEdit()){toast("This account is view-only. Ask Rakesh to make changes.");return true}return false}
 const configured=!Object.values(firebaseConfig).some(v=>v.startsWith("REPLACE_"));
 let auth,db,currentUser=null,unsubscribe=null,unsubscribeFoods=null,entries=[],foodLibrary=[],editingId=null;
 // Libre sensor data imported from a LibreView CSV: one "libreDay" doc per day holds that day's readings.
@@ -113,6 +117,7 @@ function startDictation(input,status){const SR=window.SpeechRecognition||window.
 function addVoiceControls(root){root.querySelectorAll('input:not([type=number]):not([type=datetime-local]):not([type=date]):not([type=time]):not([readonly]):not([type=hidden]),textarea').forEach(input=>{if(input.classList.contains("meal-food")||input.closest(".voice-input-wrap"))return;const wrap=document.createElement("div");wrap.className="voice-input-wrap";input.parentNode.insertBefore(wrap,input);wrap.appendChild(input);const btn=document.createElement("button");btn.type="button";btn.className="field-mic-btn";btn.textContent="🎙";btn.title="Speak instead of typing";btn.setAttribute("aria-label","Speak into this field");const status=document.createElement("span");status.className="voice-status";status.setAttribute("aria-live","polite");wrap.append(btn);wrap.after(status);btn.addEventListener("click",()=>startDictation(input,status));});}
 function autoSizeTextareas(root){root.querySelectorAll("textarea").forEach(t=>{const fit=()=>{t.style.height="auto";t.style.height=Math.max(76,t.scrollHeight)+"px"};t.addEventListener("input",fit);fit()})}
 function openEntry(type,entry=null){
+ if(viewOnlyBlock())return;
  const s=schemas[type];if(!s)return;
  editingId=entry?.id||null;$("entryType").value=type;$("formTitle").textContent=editingId?`Edit ${s.title.toLowerCase()}`:s.title;$("formEyebrow").textContent=s.eyebrow;$("dynamicFields").innerHTML=s.fields;$("entryNotes").value=entry?.notes||"";$("formError").textContent="";
  if(type==="meal"){refreshFoodSuggestions();if(!entry)$("mealType").value=defaultMealForNow();const items=Array.isArray(entry?.items)&&entry.items.length?entry.items:[{food:entry?.food||"",portion:entry?.portion||"",carbs:entry?.carbs??""}];items.forEach(addMealItemRow);$("addMealItem").onclick=()=>addMealItemRow();}
@@ -454,6 +459,7 @@ $("uploadForm").addEventListener("submit",async e=>{
  }catch(err){console.error(err);$("uploadError").textContent="Upload failed: "+(err.message||err)+". Files that finished are saved; check the Files list.";btn.disabled=false;btn.textContent="Try again"}
 });
 async function handleReportFiles(files){
+ if(viewOnlyBlock())return;
  if(!currentUser){toast("Please sign in with a family account first.");return}
  const keep=[];
  for(const f of files){
@@ -491,6 +497,7 @@ async function importLabResults(text){
  }catch(err){console.error(err);alert("Saving failed: "+(err.message||err))}
 }
 function openResultForm(r=null){
+ if(viewOnlyBlock())return;
  if(!currentUser){toast("Please sign in with a family account first.");return}
  editingResultId=r?.id||null;
  const uniq=k=>[...new Set(labResults.map(x=>x[k]).filter(Boolean))].sort();
@@ -521,7 +528,7 @@ $("resultForm").addEventListener("submit",async e=>{
 $("resultDelete").onclick=async()=>{if(!editingResultId||!confirm("Delete this result permanently?"))return;try{await deleteDoc(famDoc("labResults",editingResultId));toast("Result deleted.");$("resultDialog").close();editingResultId=null}catch(err){console.error(err);toast("Could not delete. Please try again.")}};
 $("downloadResultsBtn").onclick=()=>{if(!labResults.length){toast("No lab results saved yet.");return}const blob=new Blob(["﻿"+labCsv(labResults)],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`Vaibhav-lab-results-${dateKey(new Date())}.csv`;a.click();URL.revokeObjectURL(url);toast("Lab results downloaded. Review before sharing.")};
 
-if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,user=>{currentUser=user;if(user){if(!allowedEmails.includes((user.email||"").toLowerCase())){signOut(auth);toast("This Google account is not on the family access list.");return}$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");$("connectionStatus").textContent="Connected · "+user.email;if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods();const q=query(collection(db,"families","vaibhav-care","entries"),orderBy("occurredAt","desc"),limit(1000));unsubscribe=onSnapshot(q,snap=>{const all=snap.docs.map(d=>({id:d.id,...d.data()}));entries=all.filter(x=>x.type!=="libreDay");sensorDays=all.filter(x=>x.type==="libreDay");flattenSensorDays();refreshAll()},err=>{console.error(err);toast("Could not load family records.")});startHealthListeners();unsubscribeFoods=onSnapshot(collection(db,"families","vaibhav-care","foodLibrary"),snap=>{foodLibrary=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));refreshFoodSuggestions()},err=>{console.warn("Food library unavailable; starter food list remains available.",err)})}else{$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");$("connectionStatus").textContent="Not signed in";entries=[];sensorDays=[];sensorReadings=[];foodLibrary=[];stopHealthListeners();render();if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods()}})}else{$("connectionStatus").textContent="Preview mode · configure Firebase to save shared records";render()}
+if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,user=>{currentUser=user;if(user){if(!allowedEmails.includes((user.email||"").toLowerCase())){signOut(auth);toast("This Google account is not on the family access list.");return}$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");document.body.classList.toggle("read-only",!canEdit());$("connectionStatus").textContent=(canEdit()?"Connected · ":"View-only · ")+user.email;if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods();const q=query(collection(db,"families","vaibhav-care","entries"),orderBy("occurredAt","desc"),limit(1000));unsubscribe=onSnapshot(q,snap=>{const all=snap.docs.map(d=>({id:d.id,...d.data()}));entries=all.filter(x=>x.type!=="libreDay");sensorDays=all.filter(x=>x.type==="libreDay");flattenSensorDays();refreshAll()},err=>{console.error(err);toast("Could not load family records.")});startHealthListeners();unsubscribeFoods=onSnapshot(collection(db,"families","vaibhav-care","foodLibrary"),snap=>{foodLibrary=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));refreshFoodSuggestions()},err=>{console.warn("Food library unavailable; starter food list remains available.",err)})}else{$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");document.body.classList.remove("read-only");$("connectionStatus").textContent="Not signed in";entries=[];sensorDays=[];sensorReadings=[];foodLibrary=[];stopHealthListeners();render();if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods()}})}else{$("connectionStatus").textContent="Preview mode · configure Firebase to save shared records";render()}
 
 /* ---------- Insulin reminders: 7 AM, 1 PM, 7 PM, 10 PM ----------
    While the app is open (or recently used) it rings: notification + vibration + beeping alarm screen.

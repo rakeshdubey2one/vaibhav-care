@@ -1,39 +1,50 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Everyone on this list can view the family records.
     function approvedFamilyMember() {
       return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email in [
         "rakeshdubey2one@gmail.com",
         "reenadubey211@gmail.com",
         "vaibhavpdubey@gmail.com",
+        "parvati.upadhyay@gmail.com",
         "upadhyayshikha2005@gmail.com",
         "drpreetisaxena14@gmail.com",
-        "princesshimanshi02@gmail.com",
+        "princesshimanshi02@gmail.com"
+      ];
+    }
+    // Only these accounts can add, edit or delete. The others are view-only.
+    function familyEditor() {
+      return approvedFamilyMember() && request.auth.token.email in [
+        "rakeshdubey2one@gmail.com",
+        "reenadubey211@gmail.com",
+        "vaibhavpdubey@gmail.com",
         "parvati.upadhyay@gmail.com"
       ];
     }
     match /families/vaibhav-care/entries/{entryId} {
       allow read: if approvedFamilyMember();
-      allow create: if approvedFamilyMember() && request.resource.data.createdBy == request.auth.token.email;
-      allow update, delete: if approvedFamilyMember();
+      allow create: if familyEditor() && request.resource.data.createdBy == request.auth.token.email;
+      allow update, delete: if familyEditor();
     }
     match /families/vaibhav-care/foodLibrary/{foodId} {
       allow read: if approvedFamilyMember();
-      allow create, update: if approvedFamilyMember() && request.resource.data.updatedBy == request.auth.token.email;
-      allow delete: if approvedFamilyMember();
+      allow create, update: if familyEditor() && request.resource.data.updatedBy == request.auth.token.email;
+      allow delete: if familyEditor();
     }
     // Lab results and report files (files are split into pieces under reports/{id}/chunks).
     match /families/vaibhav-care/labResults/{resultId} {
       allow read: if approvedFamilyMember();
-      allow create: if approvedFamilyMember() && request.resource.data.createdBy == request.auth.token.email;
-      allow update, delete: if approvedFamilyMember();
+      allow create: if familyEditor() && request.resource.data.createdBy == request.auth.token.email;
+      allow update, delete: if familyEditor();
     }
     match /families/vaibhav-care/reports/{reportId} {
       allow read: if approvedFamilyMember();
-      allow create: if approvedFamilyMember() && request.resource.data.createdBy == request.auth.token.email;
-      allow update, delete: if approvedFamilyMember();
+      allow create: if familyEditor() && request.resource.data.createdBy == request.auth.token.email;
+      allow update, delete: if familyEditor();
       match /chunks/{chunkId} {
-        allow read, write: if approvedFamilyMember();
+        allow read: if approvedFamilyMember();
+        allow write: if familyEditor();
       }
     }
     match /{document=**} { allow read, write: if false; }
