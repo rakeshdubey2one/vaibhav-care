@@ -1,8 +1,9 @@
 // Vaibhav Care — family diabetes, nutrition and routine diary.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, setDoc, query, orderBy, limit, onSnapshot, serverTimestamp, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, setDoc, query, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, getDocs } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { parseLibreCsv, mergeDayReadings, lowEpisodes } from "./libre-import.js";
+import { buildInsights, parseLabCsv, isLabCsv, labDocId, labCsv, groupResults, guessReportMeta, REPORT_KINDS, PANEL_ORDER } from "./health-insights.js";
 
 const firebaseConfig={apiKey:"AIzaSyDpDY7Io9AHp1CHxVm3s6JE5acc9UkcIxU",authDomain:"vaibhav-care.firebaseapp.com",projectId:"vaibhav-care",storageBucket:"vaibhav-care.firebasestorage.app",messagingSenderId:"393110682354",appId:"1:393110682354:web:e4d2e2c7769941d051ae6b"};
 const allowedEmails=["rakeshdubey2one@gmail.com","reenadubey211@gmail.com","vaibhavpdubey@gmail.com","upadhyayshikha2005@gmail.com"];
@@ -277,6 +278,7 @@ function render(){
  // Stats use logged readings + 15-minute sensor readings (scans would double-count the same period).
  renderWeekStats([...week,...weekSensor.filter(r=>r.kind==="historic")].sort(byTimeAsc),weekSensor.length>0);drawChart(week,start,end,weekSensor);
  renderReminderSlots();
+ renderHealth();
 }
 function renderWeekStats(week,hasSensor=false){
  if(!week.length){$("weekStats").innerHTML='<span class="stat-empty">No glucose readings logged in this week.</span>';return}
@@ -311,7 +313,215 @@ $("exportReportBtn").addEventListener("click",exportDoctorCSV);
 $("importLibreBtn").addEventListener("click",()=>{if(!currentUser){toast("Please sign in with a family account before importing.");return}$("libreFile").click()});
 $("libreFile").addEventListener("change",async e=>{const f=e.target.files?.[0];e.target.value="";if(f)await importLibreFile(f)});
 
-if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,user=>{currentUser=user;if(user){if(!allowedEmails.includes((user.email||"").toLowerCase())){signOut(auth);toast("This Google account is not on the family access list.");return}$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");$("connectionStatus").textContent="Connected · "+user.email;if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods();const q=query(collection(db,"families","vaibhav-care","entries"),orderBy("occurredAt","desc"),limit(1000));unsubscribe=onSnapshot(q,snap=>{const all=snap.docs.map(d=>({id:d.id,...d.data()}));entries=all.filter(x=>x.type!=="libreDay");sensorDays=all.filter(x=>x.type==="libreDay");flattenSensorDays();refreshAll()},err=>{console.error(err);toast("Could not load family records.")});unsubscribeFoods=onSnapshot(collection(db,"families","vaibhav-care","foodLibrary"),snap=>{foodLibrary=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));refreshFoodSuggestions()},err=>{console.warn("Food library unavailable; starter food list remains available.",err)})}else{$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");$("connectionStatus").textContent="Not signed in";entries=[];sensorDays=[];sensorReadings=[];foodLibrary=[];render();if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods()}})}else{$("connectionStatus").textContent="Preview mode · configure Firebase to save shared records";render()}
+
+/* ---------- Health records: report files, lab results and insights ----------
+   Files are stored inside the family's private Firestore (split into ~700 KB pieces), so no extra
+   storage service or sign-up is needed and nothing is placed on the public website. */
+let reports=[],labResults=[],unsubscribeReports=null,unsubscribeLabs=null,reportTab="insights",editingResultId=null,uploadQueue=[],editingReportId=null;
+const CHUNK=700000; // base64 characters per Firestore document (documents are limited to 1 MiB)
+const MAX_FILE_MB=15;
+const blobCache=new Map();
+const famCol=(...p)=>collection(db,"families","vaibhav-care",...p);
+const famDoc=(...p)=>doc(db,"families","vaibhav-care",...p);
+function startHealthListeners(){
+ stopHealthListeners();
+ unsubscribeReports=onSnapshot(famCol("reports"),snap=>{reports=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(a.title||"").localeCompare(b.title||""));renderHealth()},err=>console.warn("Reports unavailable",err));
+ unsubscribeLabs=onSnapshot(famCol("labResults"),snap=>{labResults=snap.docs.map(d=>({id:d.id,...d.data()}));renderHealth()},err=>console.warn("Lab results unavailable",err));
+}
+function stopHealthListeners(){if(unsubscribeReports)unsubscribeReports();if(unsubscribeLabs)unsubscribeLabs();unsubscribeReports=unsubscribeLabs=null;reports=[];labResults=[];blobCache.clear()}
+const shortDate=s=>{if(!s)return "";const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})};
+const fmtSize=b=>b>=1048576?`${(b/1048576).toFixed(1)} MB`:`${Math.max(1,Math.round(b/1024))} KB`;
+const flagCls=f=>f==="HIGH"?"flag-high":f==="LOW"?"flag-low":f==="BORDERLINE"?"flag-border":"";
+function currentInsights(){return buildInsights({labs:labResults,sensor:sensorReadings.filter(r=>r.kind==="historic"),entries,reports})}
+function insightHtml(i){return `<div class="insight insight-${i.level}"><span class="insight-tag">${escapeHtml(i.tag)}</span><b>${escapeHtml(i.title)}</b><p>${escapeHtml(i.text)}</p></div>`}
+function renderHealth(){
+ const home=$("homeInsights");if(!home)return;
+ if(!currentUser){home.innerHTML='<p class="empty-state">Sign in to see insights from Vaibhav\'s lab reports and sensor data.</p>';if($("reportsDialog").open)renderReports();return}
+ const {items}=currentInsights();
+ const top=items.filter(i=>i.level==="alert"||i.level==="watch").slice(0,3);
+ const shown=top.length?top:items.slice(0,2);
+ home.innerHTML=shown.map(insightHtml).join("")+(items.length>shown.length?`<button type="button" class="link-btn" data-open-reports="insights">${items.length-shown.length} more insight(s) and questions for the doctor ›</button>`:"");
+ if($("reportsDialog").open)renderReports();
+}
+function hourlyChartHtml(s){
+ const W=340,H=140,L=28,R=6,T=8,B=20,lo=40,hi=320;
+ const x=h=>L+h*(W-L-R)/23,y=g=>T+(hi-Math.min(hi,Math.max(lo,g)))/(hi-lo)*(H-T-B);
+ const segs=[];let cur=[];s.hourly.forEach((h,i)=>{if(h)cur.push(`${x(i).toFixed(1)},${y(h.avg).toFixed(1)}`);else{if(cur.length)segs.push(cur);cur=[]}});if(cur.length)segs.push(cur);
+ const grid=[70,180,250].map(g=>`<line x1="${L}" x2="${W-R}" y1="${y(g)}" y2="${y(g)}" class="hc-grid"/><text x="${L-4}" y="${y(g)+3}" text-anchor="end">${g}</text>`).join("");
+ const xl=[[0,"12am"],[6,"6am"],[12,"12pm"],[18,"6pm"],[23,"11pm"]].map(([h,t])=>`<text x="${x(h)}" y="${H-5}" text-anchor="middle">${t}</text>`).join("");
+ const dots=s.hourly.map((h,i)=>h?`<circle cx="${x(i)}" cy="${y(h.avg)}" r="3" class="hc-${glucoseLevel(h.avg)}"><title>${i}:00 · average ${h.avg} mg/dL</title></circle>`:"").join("");
+ return `<div class="hourly-card"><div class="hourly-head"><b>Average glucose by hour of day</b><small>${s.days} day(s) of sensor data to ${s.to.toLocaleDateString("en-IN",{day:"numeric",month:"short"})} · GMI ${s.gmi.toFixed(1)}% · ${Math.round(s.tir)}% in range</small></div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Average sensor glucose for each hour of the day"><rect x="${L}" y="${y(180)}" width="${W-L-R}" height="${y(70)-y(180)}" class="hc-band"/>${grid}${xl}${segs.map(p=>`<polyline points="${p.join(" ")}" class="hc-line"/>`).join("")}${dots}</svg></div>`;
+}
+function openReports(tab=reportTab){reportTab=tab;renderReports();if(!$("reportsDialog").open)$("reportsDialog").showModal()}
+function renderReports(){
+ $("reportTabs").querySelectorAll("[data-rtab]").forEach(b=>{const on=b.dataset.rtab===reportTab;b.classList.toggle("active",on);b.setAttribute("aria-selected",String(on))});
+ const body=$("reportsBody");
+ if(!currentUser){body.innerHTML='<p class="empty-state">Sign in with a family account to see Vaibhav\'s reports.</p>';return}
+ if(reportTab==="insights"){
+  const {items,questions,stats}=currentInsights();
+  body.innerHTML=(stats?hourlyChartHtml(stats):"")+items.map(insightHtml).join("")+(questions.length?`<div class="questions"><h3>Questions for the next doctor visit</h3><ol>${questions.map(q=>`<li>${escapeHtml(q)}</li>`).join("")}</ol><button type="button" class="edit-btn" id="copyQuestions">Copy questions</button></div>`:"")+`<p class="fine-print">Worked out automatically from the saved lab results, imported Libre sensor data and the diary, to help conversations with the diabetologist. Not medical advice and not dosing instructions.</p>`;
+  if($("copyQuestions"))$("copyQuestions").onclick=()=>{const t=questions.map((q,i)=>`${i+1}. ${q}`).join("\n");(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast("Questions copied."),()=>toast("Could not copy on this device."))};
+  return;
+ }
+ if(reportTab==="results"){
+  const groups=groupResults(labResults);
+  if(!groups.length){body.innerHTML='<p class="empty-state">No lab results saved yet. Use “Add files” with a results table (CSV), or “Add a result” to type one in from a report.</p>';return}
+  body.innerHTML=groups.map(g=>`<section class="result-group"><h3>${escapeHtml(g.panel)}</h3>${g.tests.map(t=>{const r=t.latest;return `<details class="result-row"><summary><span class="r-test">${escapeHtml(t.test)}</span><span class="r-val ${flagCls(r.flag)}">${escapeHtml(String(r.valueText??r.value))}<small> ${escapeHtml(r.unit||"")}</small></span>${r.flag?`<span class="flag ${flagCls(r.flag)}">${r.flag.toLowerCase()}</span>`:""}<small class="r-date">${shortDate(r.date)}${t.history.length>1?` · ${t.history.length} results`:""}</small></summary><div class="r-detail">${r.range?`<p>Normal range: ${escapeHtml(r.range)}</p>`:""}<ul>${t.history.map(h=>`<li><span>${shortDate(h.date)}${h.lab?` · ${escapeHtml(h.lab)}`:""}</span><b class="${flagCls(h.flag)}">${escapeHtml(String(h.valueText??h.value))} ${escapeHtml(h.unit||"")}</b><button type="button" class="edit-btn" data-edit-result="${h.id}">Edit</button></li>`).join("")}</ul></div></details>`}).join("")}</section>`).join("");
+  body.querySelectorAll("[data-edit-result]").forEach(b=>b.onclick=()=>openResultForm(labResults.find(r=>r.id===b.dataset.editResult)));
+  return;
+ }
+ if(!reports.length){body.innerHTML='<p class="empty-state">No report files yet. Use “Add files” to upload lab report PDFs or photos.</p>';return}
+ body.innerHTML=reports.map(r=>`<div class="meal-list-item report-item"><div><span class="category-chip kind-${escapeHtml(r.kind||"other")}">${escapeHtml(REPORT_KINDS[r.kind]||REPORT_KINDS.other)}</span><b>${escapeHtml(r.title||r.fileName)}</b><p>${shortDate(r.date)} · ${escapeHtml(r.fileName||"")} · ${fmtSize(r.size||0)}${r.status!=="ready"?' · <i class="flag-high">upload incomplete</i>':""}</p>${r.notes?`<p><i>${escapeHtml(r.notes)}</i></p>`:""}</div><div class="entry-actions"><button type="button" class="edit-btn" data-view-report="${r.id}">Open</button><button type="button" class="edit-btn" data-save-report="${r.id}">⤓</button><button type="button" class="edit-btn" data-edit-report="${r.id}">Edit</button><button type="button" class="delete-btn" data-delete-report="${r.id}">Delete</button></div></div>`).join("");
+ const find=id=>reports.find(r=>r.id===id);
+ body.querySelectorAll("[data-view-report]").forEach(b=>b.onclick=()=>openReportFile(find(b.dataset.viewReport),false));
+ body.querySelectorAll("[data-save-report]").forEach(b=>b.onclick=()=>openReportFile(find(b.dataset.saveReport),true));
+ body.querySelectorAll("[data-edit-report]").forEach(b=>b.onclick=()=>openUploadDialog([],find(b.dataset.editReport)));
+ body.querySelectorAll("[data-delete-report]").forEach(b=>b.onclick=()=>deleteReport(find(b.dataset.deleteReport)));
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-open-reports]");if(b){if($("reportsDialog").open)reportTab=b.dataset.openReports;openReports(b.dataset.openReports)}});
+$("reportTabs").addEventListener("click",e=>{const b=e.target.closest("[data-rtab]");if(b){reportTab=b.dataset.rtab;renderReports()}});
+$("closeReports").onclick=()=>$("reportsDialog").close();
+
+/* Report files: upload, open, edit, delete */
+function fileToBase64(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]||"");r.onerror=()=>rej(r.error||new Error("Could not read the file."));r.readAsDataURL(file)})}
+function mimeFor(name,type){if(type)return type;const e=name.split(".").pop().toLowerCase();return {pdf:"application/pdf",csv:"text/csv",jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",heic:"image/heic"}[e]||"application/octet-stream"}
+async function uploadReport(file,meta,onProgress){
+ const b64=await fileToBase64(file),n=Math.max(1,Math.ceil(b64.length/CHUNK));
+ const ref=doc(famCol("reports")),now=serverTimestamp();
+ await setDoc(ref,{...meta,fileName:file.name,mimeType:mimeFor(file.name,file.type),size:file.size,chunkCount:n,status:"uploading",createdBy:currentUser.email,createdAt:now,updatedBy:currentUser.email,updatedAt:now});
+ for(let i=0;i<n;i++){await setDoc(doc(ref,"chunks",String(i).padStart(4,"0")),{i,data:b64.slice(i*CHUNK,(i+1)*CHUNK)});onProgress&&onProgress((i+1)/n)}
+ await updateDoc(ref,{status:"ready",updatedBy:currentUser.email,updatedAt:serverTimestamp()});
+}
+async function reportBlob(r){
+ if(blobCache.has(r.id))return blobCache.get(r.id);
+ const snap=await getDocs(famCol("reports",r.id,"chunks"));
+ const parts=snap.docs.map(d=>d.data()).sort((a,b)=>a.i-b.i);
+ if(!parts.length||parts.length!==r.chunkCount)throw new Error("This file didn't finish uploading. Delete it and add it again.");
+ const bin=atob(parts.map(p=>p.data).join("")),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ const blob=new Blob([bytes],{type:r.mimeType||"application/octet-stream"});blobCache.set(r.id,blob);return blob;
+}
+async function openReportFile(r,download){
+ if(!r)return;
+ // Open the tab straight away (inside the tap) so pop-up blockers allow it, then load the file into it.
+ const w=download?null:window.open("","_blank");
+ if(w)w.document.write(`<p style="font:16px sans-serif;padding:20px">Opening ${escapeHtml(r.title||r.fileName)}…</p>`);
+ toast("Loading the file…");
+ try{
+  const url=URL.createObjectURL(await reportBlob(r));
+  if(w)w.location.href=url;else{const a=document.createElement("a");a.href=url;a.download=r.fileName||"report";document.body.appendChild(a);a.click();a.remove()}
+  setTimeout(()=>URL.revokeObjectURL(url),120000);
+ }catch(err){if(w)w.close();console.error(err);alert(err.message||"Could not open this file.")}
+}
+async function deleteReport(r){
+ if(!r||!currentUser)return;
+ if(!confirm(`Delete “${r.title||r.fileName}” (${shortDate(r.date)})? The file is removed for everyone. Saved lab results are kept.`))return;
+ try{
+  const snap=await getDocs(famCol("reports",r.id,"chunks"));
+  const batch=writeBatch(db);snap.docs.forEach(d=>batch.delete(d.ref));batch.delete(famDoc("reports",r.id));await batch.commit();
+  blobCache.delete(r.id);toast("Report file deleted.");
+ }catch(err){console.error(err);toast("Could not delete the file. Please try again.")}
+}
+function uploadRowHtml(i,meta,file,dup){
+ const kinds=Object.entries(REPORT_KINDS).map(([k,v])=>`<option value="${k}"${k===meta.kind?" selected":""}>${escapeHtml(v)}</option>`).join("");
+ return `<fieldset class="upload-row" data-row="${i}">${file?`<label class="check-label"><input type="checkbox" data-f="keep"${dup?"":" checked"}> <b>${escapeHtml(file.name)}</b> · ${fmtSize(file.size)}</label>${dup?'<p class="field-hint flag-high">Already saved with the same name and size, so it is unticked.</p>':""}${file.size>MAX_FILE_MB*1048576?`<p class="field-hint flag-high">Larger than ${MAX_FILE_MB} MB, so it can't be stored. Try a smaller scan or photo.</p>`:""}`:""}
+ <div class="field-row"><label>Date<input type="date" data-f="date" value="${escapeHtml(meta.date||"")}" required></label><label>Type<select data-f="kind">${kinds}</select></label></div>
+ <label>Title<input data-f="title" value="${escapeHtml(meta.title||"")}" placeholder="e.g. MedPlus – HbA1c and lipids" required></label>
+ <label>Note (optional)<input data-f="notes" value="${escapeHtml(meta.notes||"")}" placeholder="e.g. fasting sample, results pending"></label></fieldset>`;
+}
+function openUploadDialog(files,editReport=null){
+ editingReportId=editReport?.id||null;uploadQueue=files;
+ $("uploadTitle").textContent=editReport?"Edit report details":files.length>1?`Add ${files.length} files`:"Add a report file";
+ $("uploadError").textContent="";$("uploadSave").disabled=false;$("uploadSave").textContent=editReport?"Save changes":"Save to family records";
+ $("uploadRows").innerHTML=editReport?uploadRowHtml(0,editReport,null,false):files.map((f,i)=>uploadRowHtml(i,guessReportMeta(f.name,f.lastModified),f,reports.some(r=>r.fileName===f.name&&r.size===f.size))).join("");
+ if(!$("uploadDialog").open)$("uploadDialog").showModal();
+}
+$("closeUpload").onclick=()=>$("uploadDialog").close();
+$("uploadForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(!currentUser){$("uploadError").textContent="Please sign in first.";return}
+ const rows=[...$("uploadRows").querySelectorAll("[data-row]")].map(fs=>{const g=f=>fs.querySelector(`[data-f="${f}"]`);return {i:Number(fs.dataset.row),keep:g("keep")?g("keep").checked:true,meta:{date:g("date").value,kind:g("kind").value,title:g("title").value.trim(),notes:g("notes").value.trim()}}});
+ const todo=rows.filter(r=>r.keep);
+ if(todo.some(r=>!r.meta.date||!r.meta.title)){$("uploadError").textContent="Each file needs a date and a title.";return}
+ const btn=$("uploadSave");btn.disabled=true;
+ try{
+  if(editingReportId){await updateDoc(famDoc("reports",editingReportId),{...todo[0].meta,updatedBy:currentUser.email,updatedAt:serverTimestamp()});toast("Report details updated.");$("uploadDialog").close();return}
+  let done=0;
+  for(const r of todo){
+   const f=uploadQueue[r.i];if(f.size>MAX_FILE_MB*1048576)continue;
+   await uploadReport(f,r.meta,p=>{btn.textContent=`Uploading ${done+1} of ${todo.length} · ${Math.round(p*100)}%`});done++;
+  }
+  toast(done?`${done} file(s) saved to the family records.`:"Nothing was saved.");$("uploadDialog").close();
+  if(done)openReports("files");
+ }catch(err){console.error(err);$("uploadError").textContent="Upload failed: "+(err.message||err)+". Files that finished are saved; check the Files list.";btn.disabled=false;btn.textContent="Try again"}
+});
+async function handleReportFiles(files){
+ if(!currentUser){toast("Please sign in with a family account first.");return}
+ const keep=[];
+ for(const f of files){
+  if(/\.csv$/i.test(f.name)||f.type==="text/csv"){
+   const text=await f.text();
+   if(isLabCsv(text)){await importLabResults(text);continue}
+   if(/Device Timestamp/i.test(text)&&/Record Type/i.test(text)){await importLibreFile(f);keep.push(f);continue} // readings imported; the export file itself is kept too
+   alert(`${f.name} isn't a lab results table or a LibreView export, so it was skipped.`);continue;
+  }
+  keep.push(f);
+ }
+ if(keep.length)openUploadDialog(keep);
+}
+$("addReportFilesBtn").onclick=()=>{if(!currentUser){toast("Please sign in with a family account first.");return}$("reportFiles").click()};
+$("reportFiles").addEventListener("change",async e=>{const fs=[...(e.target.files||[])];e.target.value="";if(fs.length)await handleReportFiles(fs)});
+
+/* Lab results: import a table, add / edit / delete one result, download all */
+async function importLabResults(text){
+ let parsed;try{parsed=parseLabCsv(text)}catch(err){alert(err.message);return}
+ if(!parsed.rows.length){alert("No results were found in this table.");return}
+ const existing=new Map(labResults.map(r=>[r.id,r]));
+ const plan=parsed.rows.map(r=>{const id=labDocId(r),e=existing.get(id);return {id,r,state:!e?"new":(String(e.valueText??e.value)!==String(r.valueText)||(e.flag||"")!==r.flag||(e.unit||"")!==r.unit||(e.range||"")!==r.range||(e.panel||"")!==r.panel)?"changed":"same"}});
+ const n=s=>plan.filter(p=>p.state===s).length,dates=[...new Set(parsed.rows.map(r=>r.date))].sort();
+ const msg=`Lab results table\n\n${parsed.rows.length} results from ${dates.length} date(s): ${dates.map(shortDate).join(", ")}\n${parsed.rows.filter(r=>r.flag).length} marked high/low/borderline\n\nNew: ${n("new")}\nChanged: ${n("changed")}\nAlready saved: ${n("same")}${parsed.bad.length?`\n\nSkipped ${parsed.bad.length} row(s) missing a date, test or value (line ${parsed.bad.slice(0,8).join(", ")}).`:""}`;
+ const todo=plan.filter(p=>p.state!=="same");
+ if(!todo.length){alert(msg+"\n\nNothing new to save.");return}
+ if(!confirm(msg+"\n\nSave now?"))return;
+ try{
+  for(let i=0;i<todo.length;i+=400){
+   const batch=writeBatch(db),now=serverTimestamp();
+   todo.slice(i,i+400).forEach(p=>{const data={...p.r,source:"CSV import",updatedBy:currentUser.email,updatedAt:now};if(p.state==="new"){data.createdBy=currentUser.email;data.createdAt=now}batch.set(famDoc("labResults",p.id),data,{merge:true})});
+   await batch.commit();
+  }
+  toast(`Saved ${todo.length} lab result(s).`);openReports("results");
+ }catch(err){console.error(err);alert("Saving failed: "+(err.message||err))}
+}
+function openResultForm(r=null){
+ if(!currentUser){toast("Please sign in with a family account first.");return}
+ editingResultId=r?.id||null;
+ const uniq=k=>[...new Set(labResults.map(x=>x[k]).filter(Boolean))].sort();
+ $("testSuggestions").innerHTML=uniq("test").map(v=>`<option value="${escapeHtml(v)}">`).join("");
+ $("panelSuggestions").innerHTML=[...new Set([...PANEL_ORDER,...uniq("panel")])].map(v=>`<option value="${escapeHtml(v)}">`).join("");
+ $("labSuggestions").innerHTML=uniq("lab").map(v=>`<option value="${escapeHtml(v)}">`).join("");
+ $("resultTitle").textContent=r?"Edit result":"Add a result";
+ $("rDate").value=r?.date||dateKey(new Date());$("rDate").max=dateKey(new Date());$("rLab").value=r?.lab||"";$("rTest").value=r?.test||"";$("rPanel").value=r?.panel||"";$("rValue").value=r?String(r.valueText??r.value):"";$("rUnit").value=r?.unit||"";$("rRange").value=r?.range||"";$("rFlag").value=r?.flag||"";
+ $("resultDelete").classList.toggle("hidden",!r);$("resultError").textContent="";
+ // Picking a known test fills in its usual group, unit and range.
+ $("rTest").onchange=()=>{if(editingResultId)return;const k=labResults.filter(x=>x.test.toLowerCase()===$("rTest").value.trim().toLowerCase()).sort((a,b)=>b.date.localeCompare(a.date))[0];if(k){if(!$("rPanel").value)$("rPanel").value=k.panel||"";if(!$("rUnit").value)$("rUnit").value=k.unit||"";if(!$("rRange").value)$("rRange").value=k.range||""}};
+ if(!$("resultDialog").open)$("resultDialog").showModal();
+}
+$("addResultBtn").onclick=()=>openResultForm();
+$("closeResult").onclick=()=>$("resultDialog").close();
+$("resultForm").addEventListener("submit",async e=>{
+ e.preventDefault();
+ const valueText=$("rValue").value.trim(),num=Number(valueText.replace(/,/g,""));
+ const r={date:$("rDate").value,lab:$("rLab").value.trim(),panel:$("rPanel").value.trim()||"Other",test:$("rTest").value.trim(),valueText,value:isFinite(num)&&valueText!==""?num:null,unit:$("rUnit").value.trim(),range:$("rRange").value.trim(),flag:$("rFlag").value};
+ if(!r.date||!r.test||!valueText){$("resultError").textContent="Date, test and result are needed.";return}
+ try{
+  const now=serverTimestamp();
+  if(editingResultId)await updateDoc(famDoc("labResults",editingResultId),{...r,updatedBy:currentUser.email,updatedAt:now});
+  else{const id=labDocId(r);if(labResults.some(x=>x.id===id)&&!confirm(`A ${r.test} result for ${shortDate(r.date)} is already saved. Replace it?`))return;await setDoc(famDoc("labResults",id),{...r,source:"Typed in",createdBy:currentUser.email,createdAt:now,updatedBy:currentUser.email,updatedAt:now})}
+  toast("Result saved.");$("resultDialog").close();editingResultId=null;
+ }catch(err){console.error(err);$("resultError").textContent="Could not save: "+(err.message||err)}
+});
+$("resultDelete").onclick=async()=>{if(!editingResultId||!confirm("Delete this result permanently?"))return;try{await deleteDoc(famDoc("labResults",editingResultId));toast("Result deleted.");$("resultDialog").close();editingResultId=null}catch(err){console.error(err);toast("Could not delete. Please try again.")}};
+$("downloadResultsBtn").onclick=()=>{if(!labResults.length){toast("No lab results saved yet.");return}const blob=new Blob(["﻿"+labCsv(labResults)],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`Vaibhav-lab-results-${dateKey(new Date())}.csv`;a.click();URL.revokeObjectURL(url);toast("Lab results downloaded. Review before sharing.")};
+
+if(configured){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);onAuthStateChanged(auth,user=>{currentUser=user;if(user){if(!allowedEmails.includes((user.email||"").toLowerCase())){signOut(auth);toast("This Google account is not on the family access list.");return}$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");$("connectionStatus").textContent="Connected · "+user.email;if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods();const q=query(collection(db,"families","vaibhav-care","entries"),orderBy("occurredAt","desc"),limit(1000));unsubscribe=onSnapshot(q,snap=>{const all=snap.docs.map(d=>({id:d.id,...d.data()}));entries=all.filter(x=>x.type!=="libreDay");sensorDays=all.filter(x=>x.type==="libreDay");flattenSensorDays();refreshAll()},err=>{console.error(err);toast("Could not load family records.")});startHealthListeners();unsubscribeFoods=onSnapshot(collection(db,"families","vaibhav-care","foodLibrary"),snap=>{foodLibrary=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||"").localeCompare(b.name||""));refreshFoodSuggestions()},err=>{console.warn("Food library unavailable; starter food list remains available.",err)})}else{$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");$("connectionStatus").textContent="Not signed in";entries=[];sensorDays=[];sensorReadings=[];foodLibrary=[];stopHealthListeners();render();if(unsubscribe)unsubscribe();if(unsubscribeFoods)unsubscribeFoods()}})}else{$("connectionStatus").textContent="Preview mode · configure Firebase to save shared records";render()}
 
 /* ---------- Insulin reminders: 7 AM, 1 PM, 7 PM, 10 PM ----------
    While the app is open (or recently used) it rings: notification + vibration + beeping alarm screen.

@@ -19,6 +19,20 @@ service cloud.firestore {
       allow create, update: if approvedFamilyMember() && request.resource.data.updatedBy == request.auth.token.email;
       allow delete: if approvedFamilyMember();
     }
+    // Lab results and report files (files are split into pieces under reports/{id}/chunks).
+    match /families/vaibhav-care/labResults/{resultId} {
+      allow read: if approvedFamilyMember();
+      allow create: if approvedFamilyMember() && request.resource.data.createdBy == request.auth.token.email;
+      allow update, delete: if approvedFamilyMember();
+    }
+    match /families/vaibhav-care/reports/{reportId} {
+      allow read: if approvedFamilyMember();
+      allow create: if approvedFamilyMember() && request.resource.data.createdBy == request.auth.token.email;
+      allow update, delete: if approvedFamilyMember();
+      match /chunks/{chunkId} {
+        allow read, write: if approvedFamilyMember();
+      }
+    }
     match /{document=**} { allow read, write: if false; }
   }
 }

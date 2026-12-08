@@ -88,6 +88,12 @@
         <p class="chart-note">Dots are readings logged in the app; the thin red line is Libre sensor data imported from a LibreView CSV export (LibreView → Glucose History → Download). Only the latest two weeks of an export are imported, and importing the same file twice adds nothing new. The CSV summary includes recorded meals, glucose (logged and imported), insulin, activity and sleep for clinician review.</p>
       </section>
 
+      <section class="panel health-panel">
+        <div class="panel-heading"><div><p class="eyebrow">LAB REPORTS & SENSOR</p><h2>Health insights</h2></div><button type="button" class="edit-btn" data-open-reports="insights">See all</button></div>
+        <div id="homeInsights" class="insight-list"><p class="empty-state">Sign in to see insights from Vaibhav's lab reports and sensor data.</p></div>
+        <div class="panel-actions"><button type="button" class="edit-btn" data-open-reports="results">🧪 Lab results</button><button type="button" class="edit-btn" data-open-reports="files">📄 Report files</button></div>
+      </section>
+
       <section class="panel reminder-panel">
         <div class="panel-heading"><div><p class="eyebrow">DAILY ROUTINE</p><h2>Insulin reminders</h2></div><label class="reminder-switch"><input type="checkbox" id="reminderToggle"><span>Alarm on this device</span></label></div>
         <div class="reminder-times" id="reminderSlots"></div>
@@ -118,6 +124,7 @@
       <a class="active" href="#top"><span>⌂</span>Home</a>
       <button data-open="meal"><span>＋</span>Add entry</button>
       <button type="button" id="historyBtn"><span>▤</span>History</button>
+      <button type="button" data-open-reports="insights"><span>🧪</span>Reports</button>
     </nav>
   </div>
 
@@ -158,6 +165,49 @@
       <label class="check-label history-all"><input type="checkbox" id="historyAllDates"> Show all dates</label>
       <div id="historyList" class="meal-list"></div>
     </div>
+  </dialog>
+
+  <dialog id="reportsDialog" class="wide-dialog">
+    <div class="list-dialog-content">
+      <div class="dialog-head"><div><p class="eyebrow">HEALTH RECORDS</p><h2>Reports & insights</h2></div><button type="button" class="close-btn" id="closeReports">×</button></div>
+      <div class="kind-tabs" id="reportTabs" role="tablist">
+        <button type="button" data-rtab="insights" role="tab">✦ Insights</button>
+        <button type="button" data-rtab="results" role="tab">🧪 Lab results</button>
+        <button type="button" data-rtab="files" role="tab">📄 Files</button>
+      </div>
+      <div class="panel-actions report-actions">
+        <button type="button" class="edit-btn" id="addReportFilesBtn">＋ Add files</button>
+        <button type="button" class="edit-btn" id="addResultBtn">＋ Add a result</button>
+        <button type="button" class="edit-btn" id="downloadResultsBtn">⤓ Results CSV</button>
+        <input type="file" id="reportFiles" multiple accept=".pdf,.csv,image/*,application/pdf,text/csv" class="hidden">
+      </div>
+      <p class="field-hint">Add files takes report PDFs or photos (stored privately for the family), a lab results table (CSV with date, test and value columns) or a LibreView glucose export.</p>
+      <div id="reportsBody"></div>
+    </div>
+  </dialog>
+
+  <dialog id="uploadDialog">
+    <form id="uploadForm" class="list-dialog-content" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow">REPORT FILES</p><h2 id="uploadTitle">Check the details</h2></div><button type="button" class="close-btn" id="closeUpload">×</button></div>
+      <p class="field-hint">Date is the date of the test or report. Files are stored only in the family's private database.</p>
+      <div id="uploadRows"></div>
+      <p class="form-error" id="uploadError"></p>
+      <button class="primary-btn" type="submit" id="uploadSave">Save</button>
+    </form>
+  </dialog>
+
+  <dialog id="resultDialog">
+    <form id="resultForm" class="list-dialog-content" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow">LAB RESULT</p><h2 id="resultTitle">Add a result</h2></div><button type="button" class="close-btn" id="closeResult">×</button></div>
+      <datalist id="testSuggestions"></datalist><datalist id="panelSuggestions"></datalist><datalist id="labSuggestions"></datalist>
+      <div class="field-row"><label>Test date<input id="rDate" type="date" required></label><label>Lab<input id="rLab" list="labSuggestions" placeholder="e.g. MedPlus"></label></div>
+      <div class="field-row"><label>Test<input id="rTest" list="testSuggestions" required placeholder="e.g. HbA1c"></label><label>Group<input id="rPanel" list="panelSuggestions" placeholder="e.g. Diabetes"></label></div>
+      <div class="field-row"><label>Result<input id="rValue" required placeholder="e.g. 7.2"></label><label>Unit<input id="rUnit" placeholder="e.g. %"></label></div>
+      <div class="field-row"><label>Normal range<input id="rRange" placeholder="as printed on the report"></label><label>Flag<select id="rFlag"><option value="">Normal</option><option value="HIGH">High</option><option value="LOW">Low</option><option value="BORDERLINE">Borderline</option></select></label></div>
+      <p class="form-error" id="resultError"></p>
+      <button class="primary-btn" type="submit">Save result</button>
+      <button type="button" class="delete-btn hidden" id="resultDelete">Delete this result</button>
+    </form>
   </dialog>
 
   <dialog id="alarmDialog" class="alarm-dialog">
