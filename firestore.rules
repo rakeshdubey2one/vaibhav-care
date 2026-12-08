@@ -6,7 +6,10 @@ service cloud.firestore {
         "rakeshdubey2one@gmail.com",
         "reenadubey211@gmail.com",
         "vaibhavpdubey@gmail.com",
-        "upadhyayshikha2005@gmail.com"
+        "upadhyayshikha2005@gmail.com",
+        "drpreetisaxena14@gmail.com",
+        "princesshimanshi02@gmail.com",
+        "parvati.upadhyay@gmail.com"
       ];
     }
     match /families/vaibhav-care/entries/{entryId} {

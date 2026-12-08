@@ -6,7 +6,7 @@ import { parseLibreCsv, mergeDayReadings, lowEpisodes } from "./libre-import.js"
 import { buildInsights, parseLabCsv, isLabCsv, labDocId, labCsv, groupResults, guessReportMeta, REPORT_KINDS, PANEL_ORDER } from "./health-insights.js";
 
 const firebaseConfig={apiKey:"AIzaSyDpDY7Io9AHp1CHxVm3s6JE5acc9UkcIxU",authDomain:"vaibhav-care.firebaseapp.com",projectId:"vaibhav-care",storageBucket:"vaibhav-care.firebasestorage.app",messagingSenderId:"393110682354",appId:"1:393110682354:web:e4d2e2c7769941d051ae6b"};
-const allowedEmails=["rakeshdubey2one@gmail.com","reenadubey211@gmail.com","vaibhavpdubey@gmail.com","upadhyayshikha2005@gmail.com"];
+const allowedEmails=["rakeshdubey2one@gmail.com","reenadubey211@gmail.com","vaibhavpdubey@gmail.com","upadhyayshikha2005@gmail.com","drpreetisaxena14@gmail.com","princesshimanshi02@gmail.com","parvati.upadhyay@gmail.com"];
 const configured=!Object.values(firebaseConfig).some(v=>v.startsWith("REPLACE_"));
 let auth,db,currentUser=null,unsubscribe=null,unsubscribeFoods=null,entries=[],foodLibrary=[],editingId=null;
 // Libre sensor data imported from a LibreView CSV: one "libreDay" doc per day holds that day's readings.
